@@ -1,9 +1,15 @@
 #!/bin/sh
-# The first JS action of an Alpine container job demand-pages the runner's own musl node off
-# /__e, a read-only bind of the HOST's externals dir: 2.89 s cold, against 0.14 s for the glibc
-# node an Ubuntu job gets (the runner itself already exec'd that one this VM boot). Reading the
-# head of the file in the BACKGROUND lets the action's own read hit a warm page cache instead;
-# 24 MiB is as good as the whole 126 MiB (Planner #830: 6.260 -> 3.442 s a job).
+# Every alpine image shadows the externals node for the ONE major it bakes, through a
+# `VOLUME $RUNNER_EXTERNALS_NODE_DIR` (node/README.md), so a job whose actions resolve that major
+# reads a local file and has nothing to warm. What is left is the window where a runner resolves
+# ANOTHER major — node26_alpine after a runner bump, while the image still pins node24_alpine:
+# its first JS action demand-pages the HOST's own musl node off /__e, a read-only bind of the
+# host's externals dir, 2.89 s cold, against 0.14 s for the glibc node an Ubuntu job gets (the
+# runner itself already exec'd that one this VM boot). The window closes when the image is
+# rebuilt with the ARG bumped; until that tag is published, reading the head of the file in the
+# BACKGROUND lets the action's own read hit a warm page cache instead. 24 MiB is as good as the
+# whole 126 MiB, measured on a pre-VOLUME tag where every alpine job paid the cold read
+# (Planner #830: 6.260 -> 3.442 s a job).
 #
 # Why a `run:` step's tool and not something the image starts on its own: a container job's
 # ENTRYPOINT never runs — the runner creates the container with `--entrypoint tail ... -f

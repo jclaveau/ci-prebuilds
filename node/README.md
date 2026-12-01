@@ -171,21 +171,30 @@ reports in a post step that runs even on a failed job
 this one add only their own `record-image-tool <tool>` call — `node/` is a single build
 context for both OS flavors, so both scripts exist once.
 
-## Warming the runner's Node for the first JS action
+## Warming the runner's Node when it outruns the image
 
-An Alpine container job's first `uses:` step pays **2.89 s** before its own code runs: the runner
-launches the action with its musl node from `/__e`, a read-only bind of the *host's*
-`actions-runner/cached/<ver>/externals`, and that 126 MiB binary is demand-paged off the host disk
-on first touch. An Ubuntu job pays **0.14 s** for the same step — the runner process itself already
+The alpine images already shadow `$RUNNER_EXTERNALS_NODE_DIR` with their own node
+([above](#alpine-the-runners-node-for-the-first-js-action)), so a job whose actions resolve the
+baked major pays nothing and needs no step: 3.341 → 0.249 s to the first JS action.
+
+**The shadow covers one major.** A runner that resolves another one — `node26_alpine` after a
+runner bump, while the image still pins `node24_alpine` — launches the action with the *host's*
+musl node from `/__e`, a read-only bind of `actions-runner/cached/<ver>/externals`, and that
+126 MiB binary is demand-paged off the host disk on first touch: **2.89 s** before the action's own
+code runs. An Ubuntu job pays **0.14 s** for the same step — the runner process itself already
 exec'd its glibc node this VM boot, so those pages are warm.
 
-Reading the head of the file in the background, from a shell step placed before the first action,
-hands that read to the page cache instead. Only the first pages matter: 24 MiB buys as much as the
-whole 126 MiB (the Planner's e2e jobs, 6.260 → 3.442 s a job).
+That window closes with the one-line `RUNNER_EXTERNALS_NODE_DIR` bump in `node/Dockerfile.alpine`,
+and `test-node-usage` is the job that reds until someone makes it. Until the rebuilt tag is
+published, reading the head of the file in the background, from a shell step placed before the
+first action, hands that read to the page cache instead. Only the first pages matter: 24 MiB buys
+as much as the whole 126 MiB — measured on a pre-`VOLUME` tag, where every alpine job paid the
+cold read (the Planner's e2e jobs, 6.260 → 3.442 s a job).
 
 ```yaml
     steps:
-      # First, before any `uses:`: a JS action is what pays the cold read.
+      # First, before any `uses:`: a JS action is what pays the cold read. A no-op while the
+      # image's own major is the one the runner resolves, which is the normal case.
       - name: Warm the runner's Node for the first JS action
         run: if command -v warm-runner-externals-node >/dev/null; then warm-runner-externals-node; fi
       - uses: actions/checkout@v7
@@ -195,8 +204,12 @@ whole 126 MiB (the Planner's e2e jobs, 6.260 → 3.442 s a job).
 never worth failing a job over.
 
 ```console
-$ warm-runner-externals-node
-warming 24 MiB of /__e/node24_alpine/bin/node in the background (pid 42)
+$ warm-runner-externals-node            # on an image whose major the runner resolves
+/__e/node24_alpine/bin/node is a symlink, so the image already shadows it: nothing to page in
+
+$ warm-runner-externals-node            # on a runner that moved to node26 before the rebuild
+/__e/node24_alpine/bin/node is a symlink, so the image already shadows it: nothing to page in
+warming 24 MiB of /__e/node26_alpine/bin/node in the background (pid 42)
 ```
 
 It returns at once — the read runs on in the background, so the step costs nothing and the pages
