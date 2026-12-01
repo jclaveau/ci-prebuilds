@@ -83,6 +83,12 @@ What it means for a consumer job:
   nothing else; `docker volume prune` sweeps them.
 - `$RUNNER_EXTERNALS_NODE_DIR` names the shadowed directory (`/__e/node24_alpine`), so a job can
   assert the shadow rather than re-derive the major.
+- **Every layer above has to carry it.** The `VOLUME` is declared on the node layer, but what a
+  consumer pins is a layer above (`-pnpm`, `-pnpm-gyp`, `-playwright`). A layer that writes into
+  that path, or flattens the image config, loses the mount with every other check still green, so
+  `test-pnpm-usage`, `test-pnpm-gyp-usage` and `test-playwright-usage` each read their own
+  `/proc/self/mounts` on the alpine legs. The hardened variants have no usage job, so they are
+  covered by inheritance only — `harden/` is a `FROM ${BASE_IMAGE}` plus one `rm`.
 - **It holds only while the runner keeps resolving that major.** A runner that forces another one
   execs its own node again and the read comes back, silently; `test-node-usage` in
   `test-and-publish.yml` fails on exactly that, by asserting a real JS action ran on the image's
