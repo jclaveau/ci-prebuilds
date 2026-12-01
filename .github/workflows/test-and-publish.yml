@@ -1306,6 +1306,25 @@ jobs:
               exit 1
               ;;
           esac
+      # The step above can only take the symlink branch now that the image shadows the one major
+      # the runner resolves, so the real dd/nohup path needs a node the image does NOT shadow:
+      # the drift window, where a runner outruns RUNNER_EXTERNALS_NODE_DIR.
+      - name: the warm tool pages in a node the image does not shadow
+        if: matrix.os == 'alpine'
+        run: |
+          set -eu
+          drift_dir=/tmp/drift-externals
+          mkdir -p "$drift_dir/node26_alpine/bin"
+          dd if=/dev/urandom of="$drift_dir/node26_alpine/bin/node" bs=1M count=2 2>/dev/null
+          warm_output=$(warm-runner-externals-node "$drift_dir" 1)
+          echo "$warm_output"
+          case "$warm_output" in
+            "warming 1 MiB of $drift_dir/node26_alpine/bin/node in the background (pid "*) ;;
+            *)
+              echo "::error::the drift-window read did not run: $warm_output"
+              exit 1
+              ;;
+          esac
       - name: the warm tool is absent from the Ubuntu images on purpose
         if: matrix.os == 'ubuntu'
         run: |

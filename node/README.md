@@ -228,5 +228,6 @@ report nothing to do. `ACTIONS_RUNNER_HOOK_JOB_STARTED` would do this host-side 
 only on a self-hosted runner.
 
 Rows: `tests/scripts/test-warm-runner-externals-node.sh` (shimmed `dd`, run by
-`tests-externals-node-warm.yml`); against a real `/__e`: the `test-node-usage` job of
-`test-and-publish.yml`.
+`tests-externals-node-warm.yml`); in a real container job, the `test-node-usage` job of
+`test-and-publish.yml` — once against `/__e`, where the image's shadow is all there is to
+find, and once against a node it does not shadow, which is the only place the real `dd` runs.
