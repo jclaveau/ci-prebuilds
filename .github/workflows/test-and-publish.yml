@@ -1287,6 +1287,30 @@ jobs:
             "not the image's $IMAGE_NODE: $RUNNER_EXTERNALS_NODE_DIR is not the directory this" \
             "runner resolves, so every first JS action pays the cold read again"; exit 1; }
 
+      # `warm-runner-externals-node` prefetches the runner's own node for the first JS action of
+      # a container job (node/README.md). Its rows run shimmed in
+      # tests/scripts/test-warm-runner-externals-node.sh; what only a container job has is the
+      # real /__e, the read-only bind of the host's externals, so the call a consumer makes is
+      # asserted here. It passes whether /__e/node*_alpine holds the host binary or the image's
+      # own shadow of it: both name the dir, and a run that found neither is the regression.
+      - name: the warm tool finds the runner's externals node
+        if: matrix.os == 'alpine'
+        run: |
+          set -eu
+          warm_output=$(warm-runner-externals-node)
+          echo "$warm_output"
+          case "$warm_output" in
+            *"/__e/node"*_alpine/bin/node*) ;;
+            *)
+              echo "::error::warm-runner-externals-node named no node under /__e: $warm_output"
+              exit 1
+              ;;
+          esac
+      - name: the warm tool is absent from the Ubuntu images on purpose
+        if: matrix.os == 'ubuntu'
+        run: |
+          ! command -v warm-runner-externals-node >/dev/null \
+            || { echo "shipped on ubuntu, where the runner's node is already warm"; exit 1; }
 
   # ----------------------------------------------------------------------------
   # node-perf-gate (#351): the alpine node must be no slower than the ubuntu one

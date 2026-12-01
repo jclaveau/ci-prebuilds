@@ -143,3 +143,10 @@ VOLUME ${RUNNER_EXTERNALS_NODE_DIR}
 # Exported so a consumer job, and test-node-usage, can assert the shadow without re-deriving
 # the major from the runner's behaviour.
 ENV RUNNER_EXTERNALS_NODE_DIR=${RUNNER_EXTERNALS_NODE_DIR}
+
+# The first JS action of a container job demand-pages the runner's own musl node off /__e (2.89 s
+# cold), so a consumer's first step warms it in the background. It has to be a `run:` step's tool:
+# the runner overrides the image's ENTRYPOINT (`--entrypoint tail ... -f /dev/null`), so nothing
+# image-side runs on its own. Alpine only — on Ubuntu the runner already exec'd its own node this
+# VM boot, so there is nothing left to warm (0.14 s).
+COPY --chmod=755 warm-runner-externals-node.sh /usr/local/bin/warm-runner-externals-node
