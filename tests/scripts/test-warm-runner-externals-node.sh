@@ -134,6 +134,26 @@ check "zero size: refused by the whole message" \
   "$(bash "$WARM" "$WORK/empty" 0 2>&1 >/dev/null || true)"
 check "zero size: exit 1" "1" "$(bash "$WARM" "$WORK/empty" 0 >/dev/null 2>&1; echo $?)"
 
+# --- the step the docs tell a consumer to copy cannot fail a job without the tool -----------
+# A step's script runs under `sh -e`, where `command -v x && x` exits 127 when x is absent —
+# the very case the guard is there for: a tag published before this script, or an Ubuntu image
+# that never ships it. Both documented copies run here with the tool off PATH.
+check "the tool is absent from this box, so the rows below are not vacuous" \
+  "" "$(command -v warm-runner-externals-node || true)"
+documented_steps=$(sed -n 's/^ *#\? *run: \(.*warm-runner-externals-node.*\)$/\1/p' \
+  "$HERE/../../node/README.md" "$WARM")
+check "documented steps: the README's copy and the script's own" \
+  "2" "$(printf '%s\n' "$documented_steps" | wc -l | tr -d ' ')"
+mkdir -p "$WORK/present"
+printf '#!/bin/sh\necho warmed\n' > "$WORK/present/warm-runner-externals-node"
+chmod 755 "$WORK/present/warm-runner-externals-node"
+while IFS= read -r documented_step; do
+  check "documented step exits 0 without the tool: $documented_step" \
+    "0" "$(cd "$WORK" && sh -e -c "$documented_step" >/dev/null 2>&1; echo $?)"
+  check "documented step warms where the tool is there: $documented_step" \
+    "warmed" "$(PATH="$WORK/present:$PATH" sh -e -c "$documented_step" 2>&1)"
+done <<< "$documented_steps"
+
 # --- the default dir is the runner's externals bind -----------------------------------------
 # Only readable as a row off a runner: inside an Alpine container job /__e holds a real node,
 # and the row would be asserting the warm instead of the default.

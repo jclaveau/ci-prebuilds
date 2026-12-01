@@ -11,7 +11,7 @@
 # `uses:`, because a JS action pays the very read this hides:
 #
 #     - name: Warm the runner's Node for the first JS action
-#       run: command -v warm-runner-externals-node >/dev/null && warm-runner-externals-node
+#       run: if command -v warm-runner-externals-node >/dev/null; then warm-runner-externals-node; fi
 #
 # Alpine only, which is why it ships from node/Dockerfile.alpine alone: on Ubuntu the runner's
 # node is already in the page cache, so there is nothing to warm.

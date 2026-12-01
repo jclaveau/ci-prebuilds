@@ -187,7 +187,7 @@ whole 126 MiB (the Planner's e2e jobs, 6.260 → 3.442 s a job).
     steps:
       # First, before any `uses:`: a JS action is what pays the cold read.
       - name: Warm the runner's Node for the first JS action
-        run: command -v warm-runner-externals-node >/dev/null && warm-runner-externals-node
+        run: if command -v warm-runner-externals-node >/dev/null; then warm-runner-externals-node; fi
       - uses: actions/checkout@v7
 ```
 
