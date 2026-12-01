@@ -77,7 +77,10 @@ What it means for a consumer job:
 
 - **The actions run on this image's node**, whatever major they declare. GitHub already forces
   node20 actions onto node24 on its own runners, so this is the same substitution one layer down.
-- **One anonymous volume per job container**, cleaned up with the container by the runner.
+- **One anonymous volume per job container**, which outlives it: the runner removes the container
+  with `docker rm --force`, no `-v`. Nothing to collect on a GitHub-hosted runner — the VM goes
+  with the job — and one stale volume a job on a persistent one, each holding that symlink and
+  nothing else; `docker volume prune` sweeps them.
 - `$RUNNER_EXTERNALS_NODE_DIR` names the shadowed directory (`/__e/node24_alpine`), so a job can
   assert the shadow rather than re-derive the major.
 - **It holds only while the runner keeps resolving that major.** A runner that forces another one
