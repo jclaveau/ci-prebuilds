@@ -34,10 +34,11 @@ def check(label, got, want):
 
 # ------------------------------------------------------- the run-scoped build tag
 
-build_tag = re.search(r"^      build_tag: (.+)$", TP, re.M)
-check("test-and-publish declares one build_tag", bool(build_tag), True)
+# One declaration, so a second output cannot hand half the chain another tag.
+build_tags = re.findall(r"^      build_tag: (.+)$", TP, re.M)
+check("test-and-publish declares one build_tag", len(build_tags), 1)
 check("the build tag carries the run id, not the sha alone",
-      build_tag and build_tag.group(1).strip(),
+      build_tags and build_tags[0].strip(),
       "sha-${{ github.sha }}-r${{ github.run_id }}")
 
 # A second literal would be a tag two runs of one sha share again, whatever the

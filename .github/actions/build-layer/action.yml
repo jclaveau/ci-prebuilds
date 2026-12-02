@@ -41,8 +41,9 @@ inputs:
     description: >-
       JSON map {image: true|false} from the `changes` job, keyed by the full image name (== `image`).
       When this layer's entry is true (or the map is empty / lacks the key) it is built and pushed
-      (sha + edge); otherwise the build is skipped and the layer's `edge` image is retagged to build_tag,
-      so downstream builds / tests / promote still resolve the sha.
+      (the build tag, plus `edge` on the events the gate below lets move it); otherwise the build is
+      skipped and the layer's `edge` image is retagged to build_tag, so downstream builds / tests /
+      promote still resolve the build tag.
     required: false
     default: ""
 
@@ -93,7 +94,7 @@ runs:
         fi
         echo "changed=$changed" >> "$GITHUB_OUTPUT"
         echo "layer ${{ inputs.image }} changed=$changed"
-    # Changed layer: build + push (sha + edge).
+    # Changed layer: build + push (the build tag, and `edge` where the gate above allows).
     - if: ${{ steps.gate.outputs.changed == 'true' }}
       uses: docker/build-push-action@v7
       with:
