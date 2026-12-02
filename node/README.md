@@ -115,6 +115,9 @@ What it means for a consumer job:
 - **A manifest of what it prebuilt**, and the script that asserts the job still runs it, so a
   step that downloads its own node or pnpm gets named rather than silently paid for twice (see
   [The prebuilt-tool manifest](#the-prebuilt-tool-manifest)).
+- **Alpine: `warm-runner-externals-node`**, for a consumer's first step to page in the
+  runner's own musl node before the job's first JS action reads it cold (see
+  [Warming the runner's Node](#warming-the-runners-node-for-the-first-js-action)).
 
 ## What it implies
 - Built for **both modes and both OSes**: `ubuntu-dood-node`, `alpine-dind-node`, etc.
@@ -167,3 +170,64 @@ reports in a post step that runs even on a failed job
 ([the consumer view](../README.md#prebuilt-tools-stay-the-ones-you-run)). The layers above
 this one add only their own `record-image-tool <tool>` call — `node/` is a single build
 context for both OS flavors, so both scripts exist once.
+
+## Warming the runner's Node when it outruns the image
+
+The alpine images already shadow `$RUNNER_EXTERNALS_NODE_DIR` with their own node
+([above](#alpine-the-runners-node-for-the-first-js-action)), so a job whose actions resolve the
+baked major pays nothing and needs no step: 3.341 → 0.249 s to the first JS action.
+
+**The shadow covers one major.** A runner that resolves another one — `node26_alpine` after a
+runner bump, while the image still pins `node24_alpine` — launches the action with the *host's*
+musl node from `/__e`, a read-only bind of `actions-runner/cached/<ver>/externals`, and that
+126 MiB binary is demand-paged off the host disk on first touch: **2.89 s** before the action's own
+code runs. An Ubuntu job pays **0.14 s** for the same step — the runner process itself already
+exec'd its glibc node this VM boot, so those pages are warm.
+
+That window closes with the one-line `RUNNER_EXTERNALS_NODE_DIR` bump in `node/Dockerfile.alpine`,
+and `test-node-usage` is the job that reds until someone makes it. Until the rebuilt tag is
+published, reading the head of the file in the background, from a shell step placed before the
+first action, hands that read to the page cache instead. Only the first pages matter: 24 MiB buys
+as much as the whole 126 MiB — measured on a pre-`VOLUME` tag, where every alpine job paid the
+cold read (the Planner's e2e jobs, 6.260 → 3.442 s a job).
+
+```yaml
+    steps:
+      # First, before any `uses:`: a JS action is what pays the cold read. A no-op while the
+      # image's own major is the one the runner resolves, which is the normal case.
+      - name: Warm the runner's Node for the first JS action
+        run: if command -v warm-runner-externals-node >/dev/null; then warm-runner-externals-node; fi
+      - uses: actions/checkout@v7
+```
+
+`command -v` because a tag published before this script exists does not carry it, and a warm is
+never worth failing a job over.
+
+```console
+$ warm-runner-externals-node            # on an image whose major the runner resolves
+/__e/node24_alpine/bin/node is a symlink, so the image already shadows it: nothing to page in
+
+$ warm-runner-externals-node            # on a runner that moved to node26 before the rebuild
+/__e/node24_alpine/bin/node is a symlink, so the image already shadows it: nothing to page in
+warming 24 MiB of /__e/node26_alpine/bin/node in the background (pid 42)
+```
+
+It returns at once — the read runs on in the background, so the step costs nothing and the pages
+land while the action is still being set up. `warm-runner-externals-node [dir] [MiB]` overrides the
+externals dir (default `/__e`) and the prefetch size (default `24`); an empty or relative dir, and a
+size that is not a whole number above 0, are refused. Every `node*_alpine` dir the host ships gets
+its own read, since the runner picks the dir from the action's `runs:` major.
+
+**It has to be a step, not something the image starts.** The runner creates a job container with
+`--entrypoint "tail" … "-f" "/dev/null"`, so the image's own ENTRYPOINT never runs; and the cache to
+warm is the *host's*, which no image layer can reach. A separate warm-up job buys nothing either —
+each job gets a fresh VM, and the page cache dies with it.
+
+**Ubuntu images do not ship it**: there, the runner's node is already warm, and the script would
+report nothing to do. `ACTIONS_RUNNER_HOOK_JOB_STARTED` would do this host-side without a step, but
+only on a self-hosted runner.
+
+Rows: `tests/scripts/test-warm-runner-externals-node.sh` (shimmed `dd`, run by
+`tests-externals-node-warm.yml`); in a real container job, the `test-node-usage` job of
+`test-and-publish.yml` — once against `/__e`, where the image's shadow is all there is to
+find, and once against a node it does not shadow, which is the only place the real `dd` runs.
