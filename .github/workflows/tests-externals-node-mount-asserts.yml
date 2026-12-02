@@ -1,0 +1,29 @@
+name: tests-externals-node-mount-asserts
+
+# The four steps that assert $RUNNER_EXTERNALS_NODE_DIR is a mount read it through a
+# grep pattern, which an empty variable turns into a search for two spaces: the step
+# then fails blaming the image's VOLUME for an ENV one layer up. The rows pin the
+# `-n` guard in front of each. Text assertions, no runner, seconds.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/test-and-publish.yml'
+      - 'tests/scripts/test-externals-node-mount-asserts.py'
+      - '.github/workflows/tests-externals-node-mount-asserts.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/test-and-publish.yml'
+      - 'tests/scripts/test-externals-node-mount-asserts.py'
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: externals node mount asserts unit test
+        run: python3 -I tests/scripts/test-externals-node-mount-asserts.py
