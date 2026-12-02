@@ -154,7 +154,11 @@ jobs:
       docker_group_id: ${{ steps.extract_docker_group_id.outputs.docker_group_id }}
       # Throwaway run-scoped tag. Builds push only this; the chain + tests reference it. The
       # consumer tags (latest / pr-<n>) are added later by `promote`, only once every test passes.
-      build_tag: sha-${{ github.sha }}
+      # The run id is what scopes it: two runs of ONE sha are normal (merging a PR fires the push
+      # run while an on-demand build of the same head is in flight), and on a sha-only tag the
+      # later push wins, so each run then reads and promotes the other's images. Run 46777722096
+      # built node 24.22.1 and published it under node26.13 pins that way.
+      build_tag: sha-${{ github.sha }}-r${{ github.run_id }}
       # Workflow_call matrix narrowing. Computed once here, every downstream job's matrix
       # references these via fromJSON. Job-level `if:` can't see `matrix.*` (matrix expands
       # after `if:`), so narrowing the matrix at definition time is the only way to skip
