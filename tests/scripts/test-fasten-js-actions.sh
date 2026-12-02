@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rows for node/warm-runner-externals-node.sh: which files it pages in, which it leaves
+# Rows for node/fasten-js-actions.sh: which files it pages in, which it leaves
 # alone, what it refuses, and that the read it starts does NOT block the step.
 #
 # `dd` is a shim on a scratch PATH that records its argv and then sleeps, so a row can
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-WARM="$HERE/../../node/warm-runner-externals-node.sh"
+WARM="$HERE/../../node/fasten-js-actions.sh"
 [[ -f "$WARM" ]] || { echo "FAIL: $WARM not found" >&2; exit 1; }
 
 WORK=$(mktemp -d)
@@ -136,22 +136,26 @@ check "zero size: exit 1" "1" "$(bash "$WARM" "$WORK/empty" 0 >/dev/null 2>&1; e
 
 # --- the step the docs tell a consumer to copy cannot fail a job without the tool -----------
 # A step's script runs under `sh -e`, where `command -v x && x` exits 127 when x is absent —
-# the very case the guard is there for: a tag published before this script, or an Ubuntu image
-# that never ships it. Both documented copies run here with the tool off PATH.
-check "the tool is absent from this box, so the rows below are not vacuous" \
-  "" "$(command -v warm-runner-externals-node || true)"
-documented_steps=$(sed -n 's/^ *#\? *run: \(.*warm-runner-externals-node.*\)$/\1/p' \
-  "$HERE/../../node/README.md" "$WARM")
-check "documented steps: the README's copy and the script's own" \
-  "2" "$(printf '%s\n' "$documented_steps" | wc -l | tr -d ' ')"
+# the very case the guard is there for: a job on an image that is not one of these, or on the
+# host VM. Every documented copy runs here, first with nothing on PATH, then on a PATH where the
+# dispatcher routes to the tool. The copies are one-liner `- run:` steps in YAML, so the quotes
+# that form carries come off before the run.
+check "neither name is on this box, so the rows below are not vacuous" \
+  "" "$(command -v ci-prebuilds || command -v fasten-js-actions || true)"
+documented_steps=$(sed -n "s/^ *#\\? *-\\? *run: '\\?\\(.*fasten-js-actions[^']*\\)'\\?\$/\\1/p" \
+  "$HERE/../../node/README.md" "$WARM" "$HERE/../../node/ci-prebuilds.sh")
+check "documented steps: the README's copy, this script's own, and the dispatcher's" \
+  "3" "$(printf '%s\n' "$documented_steps" | wc -l | tr -d ' ')"
 mkdir -p "$WORK/present"
-printf '#!/bin/sh\necho warmed\n' > "$WORK/present/warm-runner-externals-node"
-chmod 755 "$WORK/present/warm-runner-externals-node"
+printf '#!/bin/sh\necho warmed\n' > "$WORK/present/fasten-js-actions"
+cp "$HERE/../../node/ci-prebuilds.sh" "$WORK/present/ci-prebuilds"
+chmod 755 "$WORK/present/fasten-js-actions" "$WORK/present/ci-prebuilds"
 while IFS= read -r documented_step; do
   check "documented step exits 0 without the tool: $documented_step" \
-    "0" "$(cd "$WORK" && sh -e -c "$documented_step" >/dev/null 2>&1; echo $?)"
+    "0" "$(cd "$WORK" && PATH=/usr/bin:/bin sh -e -c "$documented_step" >/dev/null 2>&1; \
+           echo $?)"
   check "documented step warms where the tool is there: $documented_step" \
-    "warmed" "$(PATH="$WORK/present:$PATH" sh -e -c "$documented_step" 2>&1)"
+    "warmed" "$(PATH="$WORK/present:/usr/bin:/bin" sh -e -c "$documented_step" 2>&1)"
 done <<< "$documented_steps"
 
 # --- the default dir is the runner's externals bind -----------------------------------------

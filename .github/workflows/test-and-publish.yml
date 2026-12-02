@@ -1295,9 +1295,9 @@ jobs:
             "not the image's $IMAGE_NODE: $RUNNER_EXTERNALS_NODE_DIR is not the directory this" \
             "runner resolves, so every first JS action pays the cold read again"; exit 1; }
 
-      # `warm-runner-externals-node` prefetches the runner's own node for the first JS action of
+      # `fasten-js-actions` prefetches the runner's own node for the first JS action of
       # a container job (node/README.md). Its rows run shimmed in
-      # tests/scripts/test-warm-runner-externals-node.sh; what only a container job has is the
+      # tests/scripts/test-fasten-js-actions.sh; what only a container job has is the
       # real /__e, the read-only bind of the host's externals, so the call a consumer makes is
       # asserted here. It passes whether /__e/node*_alpine holds the host binary or the image's
       # own shadow of it: both name the dir, and a run that found neither is the regression.
@@ -1305,18 +1305,20 @@ jobs:
         if: matrix.os == 'alpine'
         run: |
           set -eu
-          warm_output=$(warm-runner-externals-node)
+          warm_output=$(ci-prebuilds fasten-js-actions)
           echo "$warm_output"
           case "$warm_output" in
             *"/__e/node"*_alpine/bin/node*) ;;
             *)
-              echo "::error::warm-runner-externals-node named no node under /__e: $warm_output"
+              echo "::error::ci-prebuilds fasten-js-actions named no node under /__e:" \
+                   "$warm_output"
               exit 1
               ;;
           esac
       # The step above can only take the symlink branch now that the image shadows the one major
       # the runner resolves, so the real dd/nohup path needs a node the image does NOT shadow:
-      # the drift window, where a runner outruns RUNNER_EXTERNALS_NODE_DIR.
+      # the drift window, where a runner outruns RUNNER_EXTERNALS_NODE_DIR. It calls the flat
+      # name, which the dispatcher execs and `prepare@v0` uses on every tag: both stay asserted.
       - name: the warm tool pages in a node the image does not shadow
         if: matrix.os == 'alpine'
         run: |
@@ -1324,7 +1326,7 @@ jobs:
           drift_dir=/tmp/drift-externals
           mkdir -p "$drift_dir/node26_alpine/bin"
           dd if=/dev/urandom of="$drift_dir/node26_alpine/bin/node" bs=1M count=2 2>/dev/null
-          warm_output=$(warm-runner-externals-node "$drift_dir" 1)
+          warm_output=$(fasten-js-actions "$drift_dir" 1)
           echo "$warm_output"
           case "$warm_output" in
             "warming 1 MiB of $drift_dir/node26_alpine/bin/node in the background (pid "*) ;;
@@ -1336,8 +1338,23 @@ jobs:
       - name: the warm tool is absent from the Ubuntu images on purpose
         if: matrix.os == 'ubuntu'
         run: |
-          ! command -v warm-runner-externals-node >/dev/null \
+          ! command -v fasten-js-actions >/dev/null \
             || { echo "shipped on ubuntu, where the runner's node is already warm"; exit 1; }
+          # A job that asks anyway gets told, rather than a silent no-op: the dispatcher ships
+          # on both flavors, so it is the only thing that can name what this image carries.
+          refusal=$(ci-prebuilds fasten-js-actions 2>&1 >/dev/null) && exit 1
+          echo "$refusal"
+          case "$refusal" in
+            "ci-prebuilds: fasten-js-actions is not in this image, which ships: "*) ;;
+            *) echo "::error::unexpected refusal: $refusal"; exit 1 ;;
+          esac
+
+      - name: the dispatcher names the tools this image ships
+        run: |
+          set -eu
+          ci-prebuilds commands
+          ci-prebuilds commands | cut -f1 | grep -qx record-image-tool \
+            || { echo "::error::record-image-tool missing from ci-prebuilds commands"; exit 1; }
 
   # ----------------------------------------------------------------------------
   # node-perf-gate (#351): the alpine node must be no slower than the ubuntu one
