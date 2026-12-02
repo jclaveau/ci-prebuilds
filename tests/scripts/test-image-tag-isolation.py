@@ -55,12 +55,28 @@ check("the call sites are the whole build chain", len(call_sites), 15)
 
 # --------------------------------------------------------------- the `edge` tag
 
+# The events on which `promote` publishes a consumer tag from this ref. An event
+# outside them must not move `edge` either: it is the retag source a later run
+# reads, so a build nobody publishes would reach `latest` through it.
+MAIN_PUBLISH_EVENTS = ("github.event_name == 'push'"
+                       " || github.event_name == 'schedule'"
+                       " || (github.event_name == 'workflow_dispatch'"
+                       " && github.ref == 'refs/heads/main')")
+
 edge = re.search(r"^          type=raw,value=edge(.*)$", LAYER, re.M)
 check("build-layer pushes an edge tag", bool(edge), True)
-check("the edge tag is gated off the on-demand events",
+check("the edge tag moves only where a consumer tag is published",
       edge and edge.group(1),
-      ",enable=${{ github.event_name != 'issues'"
-      " && github.event_name != 'issue_comment' }}")
+      ",enable=${{ " + MAIN_PUBLISH_EVENTS + " }}")
+
+# `promote` adds the `workflow_call` arm on top, which build-layer cannot read
+# (`inputs.publish_latest` is the workflow's input, not the action's), so the two
+# gates are compared on the three events both can express.
+latest = re.search(
+    r"^            type=raw,value=latest,enable=\$\{\{ (.+) \}\}$", TP, re.M)
+check("promote gates latest on those same events", bool(latest), True)
+check("the latest gate opens with the shared event list",
+      latest and latest.group(1).startswith(MAIN_PUBLISH_EVENTS), True)
 
 # The run-scoped tag is the one thing every build must push, gate or no gate.
 check("the run-scoped tag is pushed unconditionally",

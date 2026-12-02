@@ -74,15 +74,16 @@ runs:
         images: ghcr.io/jclaveau/${{ inputs.image }}
         # Run-scoped tag (the chain + tests reference it) + moving `edge` (retag source for unchanged
         # layers on later runs). Consumer tags (latest / pinned) are added by `promote`.
-        # `edge` is that retag source, so it may only ever hold the DEFAULT pin set: a build the
-        # on-demand path pinned to another node/pnpm/playwright version must leave it alone, or the
-        # next run that finds this layer unchanged retags the pinned image and `promote` publishes
-        # it under the default tags. `issues` / `issue_comment` are the on-demand events (the
-        # github context of a workflow_call is the caller's, as the `latest` gate in
-        # test-and-publish.yml relies on too).
+        # `edge` is that retag source, so only a run whose own images `promote` publishes may
+        # move it: anything else hands the consumer tags an image of its own through the next
+        # run that finds the layer unchanged. A pinned on-demand build would hand them another
+        # node/pnpm/playwright version, a pull_request run an unmerged layer. So the gate is
+        # `promote`'s `latest` gate (test-and-publish.yml), minus its `workflow_call` arm:
+        # `inputs.publish_latest` is the workflow's input, unreadable from an action, and the
+        # github context of a workflow_call run is the caller's anyway.
         tags: |
           type=raw,value=${{ inputs.build_tag }}
-          type=raw,value=edge,enable=${{ github.event_name != 'issues' && github.event_name != 'issue_comment' }}
+          type=raw,value=edge,enable=${{ github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
     # Resolve this layer's changed flag from the map (keyed by image). Empty map / missing key => build.
     - id: gate
       shell: bash
