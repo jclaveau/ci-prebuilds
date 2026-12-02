@@ -115,6 +115,11 @@ ENV MIMALLOC_ALLOW_LARGE_OS_PAGES=1
 COPY --chmod=755 register-node-in-tool-cache.sh /usr/local/bin/register-node-in-tool-cache
 RUN register-node-in-tool-cache
 
+# One entry point for the tools below, so a consumer's step names this repo rather than a
+# bare binary: `ci-prebuilds fasten-js-actions`. It execs the flat names, which stay on PATH
+# because `prepare@v0` calls them directly on every tag it supports.
+COPY --chmod=755 ci-prebuilds.sh /usr/local/bin/ci-prebuilds
+
 # The manifest `assert-prebuilt-tools-in-use` reads at the end of a consumer job: one row per
 # tool this image prebuilt, so a step that puts its own node or pnpm first on PATH
 # (actions/setup-node, pnpm/action-setup) can be named rather than silently paid for twice.
@@ -151,4 +156,4 @@ ENV RUNNER_EXTERNALS_NODE_DIR=${RUNNER_EXTERNALS_NODE_DIR}
 # overrides the image's ENTRYPOINT (`--entrypoint tail ... -f /dev/null`), so nothing image-side
 # runs on its own. Alpine only — on Ubuntu the runner already exec'd its own node this VM boot,
 # so there is nothing left to warm (0.14 s).
-COPY --chmod=755 warm-runner-externals-node.sh /usr/local/bin/warm-runner-externals-node
+COPY --chmod=755 fasten-js-actions.sh /usr/local/bin/fasten-js-actions

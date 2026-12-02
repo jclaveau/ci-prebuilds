@@ -1,0 +1,34 @@
+# Rows for node/ci-prebuilds.sh, the one entry point a consumer's step calls so its line names
+# this repo rather than a bare binary. The commands are shims, so these rows prove what it
+# execs, the argv it forwards, the whole message of each refusal, and that its command list
+# covers every tool a Dockerfile installs — without an image.
+#
+# What only a container job can prove — the dispatcher really shipping, over the tools the tag
+# carries — is `test-node-usage` in test-and-publish.yml.
+name: tests ci-prebuilds bin
+
+on:
+  pull_request:
+    paths:
+      - node/ci-prebuilds.sh
+      - tests/scripts/test-ci-prebuilds-bin.sh
+      - .github/workflows/tests-ci-prebuilds-bin.yml
+      - '**/Dockerfile*'
+  push:
+    branches: [main]
+    paths:
+      - node/ci-prebuilds.sh
+      - tests/scripts/test-ci-prebuilds-bin.sh
+      - .github/workflows/tests-ci-prebuilds-bin.yml
+      - '**/Dockerfile*'
+
+permissions:
+  contents: read
+
+jobs:
+  rows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash tests/scripts/test-ci-prebuilds-bin.sh

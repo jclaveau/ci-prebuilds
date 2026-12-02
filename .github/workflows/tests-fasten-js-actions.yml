@@ -1,24 +1,24 @@
-# Rows for node/warm-runner-externals-node.sh, the tool a consumer's first step calls to page in
+# Rows for node/fasten-js-actions.sh, the tool a consumer's first step calls to page in
 # the runner's own musl node before the job's first JS action reads it. `dd` is shimmed, so these
 # rows prove the calls it makes, the files it skips, its refusals, and that it does not block the
 # step — without a /__e, a real node, or a container.
 #
 # What only a container job can prove — the script really shipping in the image, against the real
 # read-only /__e bind — is `test-node-usage` in test-and-publish.yml.
-name: tests externals node warm
+name: tests fasten js actions
 
 on:
   pull_request:
     paths:
-      - node/warm-runner-externals-node.sh
-      - tests/scripts/test-warm-runner-externals-node.sh
-      - .github/workflows/tests-externals-node-warm.yml
+      - node/fasten-js-actions.sh
+      - tests/scripts/test-fasten-js-actions.sh
+      - .github/workflows/tests-fasten-js-actions.yml
   push:
     branches: [main]
     paths:
-      - node/warm-runner-externals-node.sh
-      - tests/scripts/test-warm-runner-externals-node.sh
-      - .github/workflows/tests-externals-node-warm.yml
+      - node/fasten-js-actions.sh
+      - tests/scripts/test-fasten-js-actions.sh
+      - .github/workflows/tests-fasten-js-actions.yml
 
 permissions:
   contents: read
@@ -29,4 +29,4 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - run: bash tests/scripts/test-warm-runner-externals-node.sh
+      - run: bash tests/scripts/test-fasten-js-actions.sh

@@ -115,9 +115,11 @@ What it means for a consumer job:
 - **A manifest of what it prebuilt**, and the script that asserts the job still runs it, so a
   step that downloads its own node or pnpm gets named rather than silently paid for twice (see
   [The prebuilt-tool manifest](#the-prebuilt-tool-manifest)).
-- **Alpine: `warm-runner-externals-node`**, for a consumer's first step to page in the
+- **Alpine: `fasten-js-actions`**, for a consumer's first step to page in the
   runner's own musl node before the job's first JS action reads it cold (see
-  [Warming the runner's Node](#warming-the-runners-node-for-the-first-js-action)).
+  [Warming the runner's Node](#warming-the-runners-node-when-it-outruns-the-image)).
+- **`ci-prebuilds <command>`**, the one entry point for those tools, so a consumer's step
+  names this repo instead of a bare binary (see [One entry point](#one-entry-point)).
 
 ## What it implies
 - Built for **both modes and both OSes**: `ubuntu-dood-node`, `alpine-dind-node`, etc.
@@ -132,6 +134,45 @@ What it means for a consumer job:
 - **No node-gyp toolchain here** — inherits the [`gha-tools` compiler omission](../ubuntu-gha-tools/README.md#whats-deliberately-omitted-and-why).
   For `npm`/`pnpm install` runs that compile native modules, use the
   [`-gyp` variant](../pnpm-gyp/README.md) (`{os}-{mode}-pnpm-gyp`).
+
+## One entry point
+
+Every tool these images install lands in `/usr/local/bin` under its own name, which says
+nothing about where it came from. `ci-prebuilds` is the way a consumer calls them:
+
+```console
+$ ci-prebuilds fasten-js-actions          # execs the flat name, argv and all
+$ ci-prebuilds commands                   # what THIS tag ships, and from where
+assert-prebuilt-tools-in-use	/usr/local/bin/assert-prebuilt-tools-in-use
+fasten-js-actions	/usr/local/bin/fasten-js-actions
+record-image-tool	/usr/local/bin/record-image-tool
+register-node-in-tool-cache	/usr/local/bin/register-node-in-tool-cache
+start-dockerd	/usr/local/bin/start-dockerd
+```
+
+The flat names stay on PATH: `prepare@v0` calls them directly on every tag it supports, so
+dropping them would need a new major of the action. The dispatcher ships from the node layer,
+on both OS flavors, so `command -v ci-prebuilds` answers one question — "is this a
+ci-prebuilds image at all" — and that is the guard a consumer's step writes.
+
+Everything past that guard is loud. A command this repo does not have, and a command the tag
+does not carry, are both refused with exit 2 rather than skipped:
+
+```console
+$ ci-prebuilds fasten-prepare
+ci-prebuilds: unknown command "fasten-prepare". This image ships: …
+
+$ ci-prebuilds fasten-js-actions          # on an ubuntu tag, which never ships it
+ci-prebuilds: fasten-js-actions is not in this image, which ships: …
+```
+
+A pin older than the command a job calls is the job's bug, not an absence — the absence case is
+the image not being one of these at all, and `command -v` already covered it.
+
+Rows: `tests/scripts/test-ci-prebuilds-bin.sh` (shimmed commands, run by
+`tests-ci-prebuilds-bin.yml`), whose last two assert that the dispatcher's command list and the
+tools the Dockerfiles install are the same set; in a real container job, the `test-node-usage`
+job of `test-and-publish.yml`.
 
 ## The prebuilt-tool manifest
 
@@ -195,25 +236,27 @@ cold read (the Planner's e2e jobs, 6.260 → 3.442 s a job).
     steps:
       # First, before any `uses:`: a JS action is what pays the cold read. A no-op while the
       # image's own major is the one the runner resolves, which is the normal case.
-      - name: Warm the runner's Node for the first JS action
-        run: if command -v warm-runner-externals-node >/dev/null; then warm-runner-externals-node; fi
+      - run: '! command -v ci-prebuilds >/dev/null || ci-prebuilds fasten-js-actions'
       - uses: actions/checkout@v7
 ```
 
-`command -v` because a tag published before this script exists does not carry it, and a warm is
-never worth failing a job over.
+`ci-prebuilds fasten-js-actions` rather than the bare binary, so the line says where the tool
+comes from (see [One entry point](#one-entry-point)); the flat name stays on PATH
+either way. `! command -v … ||` because an image that is not one of these does not carry it,
+and a warm is never worth failing a job over. The negated guard, rather than `|| true`: a job
+on another image stays silent, while a tool that is there and breaks still fails the step.
 
 ```console
-$ warm-runner-externals-node            # on an image whose major the runner resolves
+$ fasten-js-actions            # on an image whose major the runner resolves
 /__e/node24_alpine/bin/node is a symlink, so the image already shadows it: nothing to page in
 
-$ warm-runner-externals-node            # on a runner that moved to node26 before the rebuild
+$ fasten-js-actions            # on a runner that moved to node26 before the rebuild
 /__e/node24_alpine/bin/node is a symlink, so the image already shadows it: nothing to page in
 warming 24 MiB of /__e/node26_alpine/bin/node in the background (pid 42)
 ```
 
 It returns at once — the read runs on in the background, so the step costs nothing and the pages
-land while the action is still being set up. `warm-runner-externals-node [dir] [MiB]` overrides the
+land while the action is still being set up. `fasten-js-actions [dir] [MiB]` overrides the
 externals dir (default `/__e`) and the prefetch size (default `24`); an empty or relative dir, and a
 size that is not a whole number above 0, are refused. Every `node*_alpine` dir the host ships gets
 its own read, since the runner picks the dir from the action's `runs:` major.
@@ -227,7 +270,7 @@ each job gets a fresh VM, and the page cache dies with it.
 report nothing to do. `ACTIONS_RUNNER_HOOK_JOB_STARTED` would do this host-side without a step, but
 only on a self-hosted runner.
 
-Rows: `tests/scripts/test-warm-runner-externals-node.sh` (shimmed `dd`, run by
-`tests-externals-node-warm.yml`); in a real container job, the `test-node-usage` job of
+Rows: `tests/scripts/test-fasten-js-actions.sh` (shimmed `dd`, run by
+`tests-fasten-js-actions.yml`); in a real container job, the `test-node-usage` job of
 `test-and-publish.yml` — once against `/__e`, where the image's shadow is all there is to
 find, and once against a node it does not shadow, which is the only place the real `dd` runs.

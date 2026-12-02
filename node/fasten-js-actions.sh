@@ -16,8 +16,7 @@
 # /dev/null` — so no image-side hook fires. Call it as the FIRST step of the job, before any
 # `uses:`, because a JS action pays the very read this hides:
 #
-#     - name: Warm the runner's Node for the first JS action
-#       run: if command -v warm-runner-externals-node >/dev/null; then warm-runner-externals-node; fi
+#     - run: '! command -v ci-prebuilds >/dev/null || ci-prebuilds fasten-js-actions'
 #
 # Alpine only, which is why it ships from node/Dockerfile.alpine alone: on Ubuntu the runner's
 # node is already in the page cache, so there is nothing to warm.
