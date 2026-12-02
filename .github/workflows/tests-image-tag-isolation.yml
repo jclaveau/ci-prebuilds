@@ -1,0 +1,31 @@
+name: tests-image-tag-isolation
+
+# The 8 rows of the two tags every build pushes: the run-scoped one the chain and
+# `promote` resolve, and the moving `edge` an unchanged layer is retagged from.
+# Both have published one run's image under another's name, so the rows pin the
+# literals that keep a run's images its own. Text assertions, no runner, seconds.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/test-and-publish.yml'
+      - '.github/actions/build-layer/**'
+      - 'tests/scripts/test-image-tag-isolation.py'
+      - '.github/workflows/tests-image-tag-isolation.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/test-and-publish.yml'
+      - '.github/actions/build-layer/**'
+      - 'tests/scripts/test-image-tag-isolation.py'
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: image tag isolation unit test
+        run: python3 -I tests/scripts/test-image-tag-isolation.py

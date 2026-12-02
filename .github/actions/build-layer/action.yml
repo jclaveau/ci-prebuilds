@@ -16,7 +16,7 @@ inputs:
     required: false
     default: Dockerfile
   build_tag:
-    description: Run-scoped tag the build is pushed under (e.g. sha-<sha>)
+    description: Run-scoped tag the build is pushed under (e.g. sha-<sha>-r<run id>)
     required: true
   base_image:
     description: Base image short name for the BASE_IMAGE build-arg; empty for the root layer
@@ -73,9 +73,15 @@ runs:
         images: ghcr.io/jclaveau/${{ inputs.image }}
         # Run-scoped tag (the chain + tests reference it) + moving `edge` (retag source for unchanged
         # layers on later runs). Consumer tags (latest / pinned) are added by `promote`.
+        # `edge` is that retag source, so it may only ever hold the DEFAULT pin set: a build the
+        # on-demand path pinned to another node/pnpm/playwright version must leave it alone, or the
+        # next run that finds this layer unchanged retags the pinned image and `promote` publishes
+        # it under the default tags. `issues` / `issue_comment` are the on-demand events (the
+        # github context of a workflow_call is the caller's, as the `latest` gate in
+        # test-and-publish.yml relies on too).
         tags: |
           type=raw,value=${{ inputs.build_tag }}
-          type=raw,value=edge
+          type=raw,value=edge,enable=${{ github.event_name != 'issues' && github.event_name != 'issue_comment' }}
     # Resolve this layer's changed flag from the map (keyed by image). Empty map / missing key => build.
     - id: gate
       shell: bash
