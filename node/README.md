@@ -117,7 +117,7 @@ What it means for a consumer job:
   [The prebuilt-tool manifest](#the-prebuilt-tool-manifest)).
 - **Alpine: `fasten-js-actions`**, for a consumer's first step to page in the
   runner's own musl node before the job's first JS action reads it cold (see
-  [Warming the runner's Node](#warming-the-runners-node-for-the-first-js-action)).
+  [Warming the runner's Node](#warming-the-runners-node-when-it-outruns-the-image)).
 - **`ci-prebuilds <command>`**, the one entry point for those tools, so a consumer's step
   names this repo instead of a bare binary (see [One entry point](#one-entry-point)).
 
@@ -241,7 +241,7 @@ cold read (the Planner's e2e jobs, 6.260 → 3.442 s a job).
 ```
 
 `ci-prebuilds fasten-js-actions` rather than the bare binary, so the line says where the tool
-comes from (see [One entry point](#one-entry-point-ci-prebuilds)); the flat name stays on PATH
+comes from (see [One entry point](#one-entry-point)); the flat name stays on PATH
 either way. `! command -v … ||` because an image that is not one of these does not carry it,
 and a warm is never worth failing a job over. The negated guard, rather than `|| true`: a job
 on another image stays silent, while a tool that is there and breaks still fails the step.

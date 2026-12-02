@@ -1,0 +1,27 @@
+name: tests-doc-anchors
+
+# A link that scrolls nowhere reads as correct in a diff and on GitHub, so nothing but a
+# row catches a renamed section. No network, no image, seconds.
+
+on:
+  pull_request:
+    paths:
+      - '**/*.md'
+      - 'tests/scripts/test-doc-anchors.py'
+      - '.github/workflows/tests-doc-anchors.yml'
+  push:
+    branches: [main]
+    paths:
+      - '**/*.md'
+      - 'tests/scripts/test-doc-anchors.py'
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: doc anchors unit test
+        run: python3 tests/scripts/test-doc-anchors.py
