@@ -1271,6 +1271,10 @@ jobs:
       - name: the externals node dir reaches the job as a volume carrying the image's node
         if: matrix.os == 'alpine'
         run: |
+          # An empty variable turns the grep below into a search for two spaces, which matches no
+          # /proc/self/mounts line: the mount assert would blame the VOLUME for a missing ENV.
+          [ -n "${RUNNER_EXTERNALS_NODE_DIR:-}" ] \
+            || { echo "RUNNER_EXTERNALS_NODE_DIR is unset: the node layer's ENV is gone"; exit 1; }
           # busybox `mount` prints a stale /etc/mtab inside a container; /proc/self/mounts is the truth.
           grep -q " $RUNNER_EXTERNALS_NODE_DIR " /proc/self/mounts \
             || { echo "$RUNNER_EXTERNALS_NODE_DIR is no mount: the image's VOLUME never reached the job"; exit 1; }
