@@ -80,17 +80,22 @@ done
 # data file next to the .so files; the consumer image sets
 # ICU_DATA=<bundle dir> so libicuuc finds it without the absolute path.
 ICU_VER=$(ls /usr/share/icu/ 2>/dev/null | head -1)
-if [ -n "$ICU_VER" ]; then
-  ICU_DAT=$(ls /usr/share/icu/"$ICU_VER"/icudt*l.dat 2>/dev/null | head -1)
-  if [ -f "$ICU_DAT" ]; then
-    cp -aL "$ICU_DAT" "$DST"/
-    echo "===== Bundled ICU data: $(basename "$ICU_DAT") (icu $ICU_VER) ====="
-  else
-    echo "WARN: /usr/share/icu/$ICU_VER/icudt*l.dat not found; consumer may segfault at XPCOM init" >&2
-  fi
-else
-  echo "WARN: no ICU data dir under /usr/share/icu/ on builder" >&2
+[ -n "$ICU_VER" ] || { echo "ERROR: no ICU data dir under /usr/share/icu/ on builder" >&2; exit 1; }
+ICU_DAT=$(ls /usr/share/icu/"$ICU_VER"/icudt*l.dat 2>/dev/null | head -1)
+[ -f "$ICU_DAT" ] || { echo "ERROR: /usr/share/icu/$ICU_VER/icudt*l.dat not found; firefox would SEGV at XPCOM init" >&2; exit 1; }
+cp -aL "$ICU_DAT" "$DST"/
+echo "===== Bundled ICU data: $(basename "$ICU_DAT") (icu $ICU_VER) ====="
+# The bundled libicuuc must read the data baked beside it: the folder it was
+# compiled to look in names the same ICU version. Edge moving ICU between the
+# apk this script copied the lib from and the data dir fails here, not at launch.
+ICU_UC=$(ls "$DST"/libicuuc.so.* 2>/dev/null | head -1)
+[ -f "$ICU_UC" ] || { echo "ERROR: no libicuuc.so.* bundled in $DST" >&2; exit 1; }
+ICU_UC_DIR=$({ grep -aoE '/usr/share/icu/[0-9][0-9.]*' "$ICU_UC" || true; } | sort -u)
+if [ "$ICU_UC_DIR" != "/usr/share/icu/$ICU_VER" ]; then
+  echo "ERROR: bundled $(basename "$ICU_UC") reads its data from \"$ICU_UC_DIR\", but the baked data file is ICU \"$ICU_VER\"" >&2
+  exit 1
 fi
+echo "===== libicuuc data dir matches the baked data: $ICU_UC_DIR ====="
 
 # Sanity check: no "not found" in libxul ldd. Fail loud at producer time,
 # not silently at consumer runtime. (firefox-bin is small; libxul.so is the

@@ -90,6 +90,8 @@ cp "$(dirname "$0")/../webkit/scripts/strip-mesa-closure.sh" "$TMPDIR/"
 # The fmod interposer the browser launchers preload: conformance has to run
 # the same libm the image ships, or it validates a build nobody runs.
 cp -r "$(dirname "$0")/../libm-fmod-custom" "$TMPDIR/"
+# The firefox launcher the image ships, byte for byte (ICU_DATA, preload, juggler).
+cp "$(dirname "$0")/../firefox/ff-launch.sh" "$TMPDIR/"
 cp -r "$(dirname "$0")/../webkit/zlib-ng" "$TMPDIR/"
 cp -r "$(dirname "$0")/../webkit/webrtc" "$TMPDIR/"
 # The string interposer the chromium launcher preloads, for the same reason.
@@ -313,8 +315,8 @@ RUN bash /tmp/strip-bundled-libs.sh /ms-playwright/firefox-${ARTIFACT_REV}/firef
 # browsertype-connect run-server tests launch FF without it → 38min hang. Wrap the
 # binary so the arg is always present regardless of PW's filtering — the security
 # filter stays fully intact. Dedup guard avoids double-passing on paths that add it.
-# The LD_PRELOAD mirrors playwright/Dockerfile.alpine's shim (quirks 3 and 4
-# there): conformance has to exercise the allocator and the fmod we actually
+# ff-launch.sh is the image's own launcher (quirks 1-4 in playwright/Dockerfile.alpine):
+# conformance has to exercise the ICU data, the allocator and the fmod we actually
 # ship, or the suite validates a build nobody runs.
 COPY libm-fmod-custom /tmp/libm-fmod-custom
 RUN apk add --no-cache gcc musl-dev \\
@@ -324,18 +326,9 @@ RUN apk add --no-cache gcc musl-dev \\
       /tmp/libm-fmodf-custom.o \\
  && apk del gcc musl-dev \\
  && rm -rf /tmp/libm-fmod-custom /tmp/libm-fmodf-custom.o
-RUN FFBIN=/ms-playwright/firefox-${ARTIFACT_REV}/firefox/firefox \\
- && mv "\$FFBIN" "\$FFBIN.real" \\
- && printf '%s\\n' \\
-      '#!/bin/sh' \\
-      'D="\${0%/*}"' \\
-      'export LD_PRELOAD=/usr/lib/libmimalloc-insecure.so.2:/usr/lib/libm-fmod-custom.so' \\
-      'case " \$* " in' \\
-      '  *" --remote-debugging-port"*) exec "\$D/firefox.real" "\$@" ;;' \\
-      '  *) exec "\$D/firefox.real" --remote-debugging-port=0 "\$@" ;;' \\
-      'esac' \\
-      > "\$FFBIN" \\
- && chmod +x "\$FFBIN"
+RUN mv /ms-playwright/firefox-${ARTIFACT_REV}/firefox/firefox \\
+      /ms-playwright/firefox-${ARTIFACT_REV}/firefox/firefox.real
+COPY --chmod=755 ff-launch.sh /ms-playwright/firefox-${ARTIFACT_REV}/firefox/firefox
 # PW SDK prefs — Alpine FF build (apply-and-build.sh:175) writes these to the
 # wrong path (browser/app/profile/); Ubuntu FF ships them at these exact
 # locations. Missing them means \`dom.security.https_first\` stays true, PW's

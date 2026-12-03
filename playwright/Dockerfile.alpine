@@ -350,15 +350,12 @@ RUN sudo touch /ms-playwright/firefox-${FF_REV}/INSTALLATION_COMPLETE \
 # 4. libm-fmod-custom.so. libxul links its own fmod and fmodf, but the
 #    libraries beside it (bundled ICU, avutil, sqlite, system cairo/gtk)
 #    still import musl's; the preload answers those too.
+#
+# The launcher is alpine-browsers/firefox/ff-launch.sh, the same file the
+# conformance runner installs, so the suite tests the launch that ships.
 RUN sudo mv /ms-playwright/firefox-${FF_REV}/firefox/firefox \
-            /ms-playwright/firefox-${FF_REV}/firefox/firefox.real \
- && printf '%s\n' \
-        '#!/bin/sh' \
-        'DIR="${0%/*}"' \
-        'export LD_PRELOAD=/usr/lib/libmimalloc-insecure.so.2:/usr/lib/libm-fmod-custom.so' \
-        'ICU_DATA="$DIR" exec "$DIR/firefox.real" --remote-debugging-port=0 "$@"' \
-  | sudo tee /ms-playwright/firefox-${FF_REV}/firefox/firefox >/dev/null \
- && sudo chmod +x /ms-playwright/firefox-${FF_REV}/firefox/firefox
+            /ms-playwright/firefox-${FF_REV}/firefox/firefox.real
+COPY --chmod=755 alpine-browsers/firefox/ff-launch.sh /ms-playwright/firefox-${FF_REV}/firefox/firefox
 
 # WebKit — musl-built WPE MiniBrowser, from source. The producer ships the
 # PW-layout dist tree at /webkit (pw_run.sh + minibrowser-{wpe,gtk}/ + peer .so);
