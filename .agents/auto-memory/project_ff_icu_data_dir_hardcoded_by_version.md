@@ -23,3 +23,5 @@ Not the cause: #370's patch, the preload, libxul, a system-ICU/bundled-ICU mix. 
 Knock-on: strip-bundled-libs.sh dedups webkit's libicu to firefox's only on `cmp -s`, so 78.3 FF vs 78.1 WK just stops the symlink (~5.7 MB), no breakage.
 
 **How to apply:** any red FF launch after an edge rebuild → check `strings libicuuc.so.78 | grep /usr/share/icu` against the image's data dir and whether the launcher sets ICU_DATA, before touching the mozconfig.
+
+**Fixed 2026-12-03 (ce7fbbf), promoted by run 47073249878:** firefox's launcher is now one file, `playwright/alpine-browsers/firefox/ff-launch.sh`, COPYed by both Dockerfile.alpine and build-runner.sh; `bundle-dist.sh` fails build-firefox when the bundled libicuuc's data dir (`grep -aoE '/usr/share/icu/[0-9][0-9.]*'`) names another ICU version than the baked .dat. The probe workflows ff-perf-ab.yml and screenshot-encode-diagnosis.yml still write their own wrapper (they set ICU_DATA).

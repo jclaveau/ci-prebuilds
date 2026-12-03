@@ -14,7 +14,11 @@ unvalidated. Both bit on PR #187 and were caught before merge.
 `alpine:edge` and `COPY --from=${IMAGE_REF} /webkit` out of a **producer**
 artifact. It never reads `playwright/Dockerfile.alpine` — it **hand-mirrors**
 it: compiles fastfmod from source, apk-installs `mimalloc2-insecure`, then
-writes its own `pw_run.sh` with its own `LD_PRELOAD` line. So anything added
+writes its own `pw_run.sh` with its own `LD_PRELOAD` line.
+(Firefox stopped mirroring on 2026-12-03: both COPY the shared
+`alpine-browsers/firefox/ff-launch.sh`, after the hand copy lacked ICU_DATA
+and crashed every shard, [[project_ff_icu_data_dir_hardcoded_by_version]].
+WebKit's `pw_run.sh` is still mirrored.) So anything added
 only to the consumer wrapper is invisible, and conformance goes green on a
 browser we do not ship. Same class as the gap #181 closed for
 `WEBKIT_SKIA_ENABLE_CPU_RENDERING` (which needed `EXTRA_ENV` in the workflow).
