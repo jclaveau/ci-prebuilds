@@ -161,20 +161,13 @@ jobs:
           COPY --from=${image} /firefox /ms-playwright/firefox-${REV}/firefox
           RUN touch /ms-playwright/firefox-${REV}/INSTALLATION_COMPLETE \\
            && chmod 755 /ms-playwright/firefox-${REV}
-          # Same launch shim playwright/Dockerfile.alpine installs: aports builds
-          # firefox --with-system-icu and Alpine's libicudata is a stub, so
-          # ICU_DATA has to point at the artifact dir; and PW's m-remote handler
-          # is shadowed by Mozilla's RemoteAgent, so Juggler only wakes up when
-          # --remote-debugging-port is passed. Probing without this measures a
-          # launch failure, not a browser.
+          # The image's own launcher, ff-launch.sh (ICU_DATA, Juggler's port).
+          # This probe image carries neither preloaded library, so
+          # FF_LD_PRELOAD empties the preload rather than have ld.so warn.
           RUN mv /ms-playwright/firefox-${REV}/firefox/firefox \\
-                 /ms-playwright/firefox-${REV}/firefox/firefox.real \\
-           && printf '%s\\n' \\
-                  '#!/bin/sh' \\
-                  'DIR="\$(dirname "\$0")"' \\
-                  'ICU_DATA="\$DIR" exec "\$DIR/firefox.real" --remote-debugging-port=0 "\$@"' \\
-                > /ms-playwright/firefox-${REV}/firefox/firefox \\
-           && chmod +x /ms-playwright/firefox-${REV}/firefox/firefox
+                 /ms-playwright/firefox-${REV}/firefox/firefox.real
+          COPY --chmod=755 ff-launch.sh /ms-playwright/firefox-${REV}/firefox/firefox
+          ENV FF_LD_PRELOAD=
           EOF
                 ;;
               webkit)
@@ -233,6 +226,7 @@ jobs:
             } > "/tmp/Dockerfile.${label}"
             echo "--- staged Dockerfile (${label}) ---"
             sed 's/^/    /' "/tmp/Dockerfile.${label}"
+            cp playwright/alpine-browsers/firefox/ff-launch.sh /tmp/ff-launch.sh
             docker build -t "probe-${BROWSER}-${label}:${RUN_ID}" -f "/tmp/Dockerfile.${label}" /tmp
             # The probe is CommonJS precisely so NODE_PATH resolution applies to
             # the global playwright install — ESM ignores NODE_PATH.

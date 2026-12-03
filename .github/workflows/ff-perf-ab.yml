@@ -158,18 +158,15 @@ jobs:
           COPY --from=${image} /firefox /ms-playwright/firefox-${FF_REV}/firefox
           RUN touch /ms-playwright/firefox-${FF_REV}/INSTALLATION_COMPLETE \\
            && chmod 755 /ms-playwright/firefox-${FF_REV}
-          # Same launch shim playwright/Dockerfile.alpine installs: aports builds
-          # firefox --with-system-icu and Alpine's libicudata is a stub, so
-          # ICU_DATA has to point at the artifact dir; and PW's m-remote handler
-          # is shadowed by Mozilla's RemoteAgent, so Juggler only wakes up when
-          # --remote-debugging-port is passed. Probing without this measures a
-          # launch failure, not a browser.
+          # The image's own launcher, ff-launch.sh (ICU_DATA, Juggler's port),
+          # behind a one-line wrapper carrying this arm's preload and env:
+          # FF_LD_PRELOAD replaces the shipped preload, empty for none.
           RUN mv /ms-playwright/firefox-${FF_REV}/firefox/firefox \\
-                 /ms-playwright/firefox-${FF_REV}/firefox/firefox.real \\
-           && printf '%s\\n' \\
+                 /ms-playwright/firefox-${FF_REV}/firefox/firefox.real
+          COPY --chmod=755 ff-launch.sh /ms-playwright/firefox-${FF_REV}/firefox/ff-launch.sh
+          RUN printf '%s\\n' \\
                   '#!/bin/sh' \\
-                  'DIR="\$(dirname "\$0")"' \\
-                  'LD_PRELOAD="${preload}" ${extra_env} ICU_DATA="\$DIR" exec "\$DIR/firefox.real" --remote-debugging-port=0 "\$@"' \\
+                  'FF_LD_PRELOAD="${preload}" ${extra_env} exec "\${0%/*}/ff-launch.sh" "\$@"' \\
                 > /ms-playwright/firefox-${FF_REV}/firefox/firefox \\
            && chmod +x /ms-playwright/firefox-${FF_REV}/firefox/firefox
           ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
@@ -179,6 +176,7 @@ jobs:
           ENV PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1
           RUN npm install -g --no-fund --no-audit playwright@${PW}
           EOF
+            cp playwright/alpine-browsers/firefox/ff-launch.sh /tmp/ff-launch.sh
             docker build -t "ff-probe-${label}:${{ github.run_id }}" -f /tmp/Dockerfile."${label}" /tmp
             # A preload naming a path the image does not carry is silently
             # ignored by the loader, so a typo would report a clean null result.

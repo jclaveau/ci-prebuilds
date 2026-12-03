@@ -92,6 +92,7 @@ cp "$(dirname "$0")/../webkit/scripts/strip-mesa-closure.sh" "$TMPDIR/"
 cp -r "$(dirname "$0")/../libm-fmod-custom" "$TMPDIR/"
 # The firefox launcher the image ships, byte for byte (ICU_DATA, preload, juggler).
 cp "$(dirname "$0")/../firefox/ff-launch.sh" "$TMPDIR/"
+cp "$(dirname "$0")/../webkit/wk-launch.sh" "$TMPDIR/"
 cp -r "$(dirname "$0")/../webkit/zlib-ng" "$TMPDIR/"
 cp -r "$(dirname "$0")/../webkit/webrtc" "$TMPDIR/"
 # The string interposer the chromium launcher preloads, for the same reason.
@@ -502,16 +503,11 @@ RUN apk add --no-cache gcc musl-dev \\
 # difference is real and this is where it would surface.
 COPY zlib-ng /tmp/zlib-ng
 RUN sh /tmp/zlib-ng/build-zlib-ng.sh
-RUN WKRUN=/ms-playwright/webkit-${ARTIFACT_REV}/pw_run.sh \\
- && mv "\$WKRUN" "\$(dirname "\$WKRUN")/pw_run.real.sh" \\
- && printf '%s\\n' \\
-      '#!/bin/sh' \\
-      'D="\${0%/*}"' \\
-      'export LD_PRELOAD=/usr/lib/libmimalloc-insecure.so.2:/usr/lib/libm-fmod-custom.so:/usr/lib/libz-ng-compat.so.1' \\
-      'export MIMALLOC_PURGE_DELAY=-1' \\
-      'exec "\$D/pw_run.real.sh" "\$@"' \\
-      > "\$WKRUN" \\
- && chmod +x "\$WKRUN"
+# The launcher the image ships, byte for byte: wk-launch.sh (preloads, CPU
+# Skia, llvmpipe threads, mimalloc purge), not a copy written here.
+RUN mv /ms-playwright/webkit-${ARTIFACT_REV}/pw_run.sh \\
+      /ms-playwright/webkit-${ARTIFACT_REV}/pw_run.real.sh
+COPY --chmod=755 wk-launch.sh /ms-playwright/webkit-${ARTIFACT_REV}/pw_run.sh
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 ENV PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1

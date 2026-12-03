@@ -15,7 +15,8 @@ on:
       # …except the paths under it that Dockerfile.alpine COPYs, which are
       # therefore inputs to THIS image and not the producer's. libm-fmod-custom.so,
       # libz-ng-compat.so.1, libfaststring.so and the webrtc plugin are all
-      # compiled here, and strip-bundled-libs.sh runs here. Without these negations a change to
+      # compiled here, strip-bundled-libs.sh runs here, and ff-launch.sh /
+      # wk-launch.sh are the shipped launchers. Without these negations a change to
       # any of them lands on main and never reaches a published image: #167
       # rewrote the fmod shim, merged green, and published nothing.
       - '!playwright/alpine-browsers/libm-fmod-custom/**'
@@ -23,6 +24,8 @@ on:
       - '!playwright/alpine-browsers/webkit/webrtc/**'
       - '!playwright/alpine-browsers/webkit/scripts/strip-bundled-libs.sh'
       - '!playwright/alpine-browsers/chromium-headless-shell/faststring/**'
+      - '!playwright/alpine-browsers/firefox/ff-launch.sh'
+      - '!playwright/alpine-browsers/webkit/wk-launch.sh'
       - '.github/workflows/playwright-alpine-browsers.yml'
       # The weekly metrics snapshot commits its JSONL back to main. Publishing
       # every image again because a measurement was recorded would make the
@@ -55,6 +58,8 @@ on:
       - '!playwright/alpine-browsers/webkit/webrtc/**'
       - '!playwright/alpine-browsers/webkit/scripts/strip-bundled-libs.sh'
       - '!playwright/alpine-browsers/chromium-headless-shell/faststring/**'
+      - '!playwright/alpine-browsers/firefox/ff-launch.sh'
+      - '!playwright/alpine-browsers/webkit/wk-launch.sh'
       - '.github/workflows/playwright-alpine-browsers.yml'
       - 'metrics/**'
       # Memory files are no image input, and pushing one cancels the publish
