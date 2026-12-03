@@ -64,7 +64,7 @@ touches an area, read that file before concluding no rule exists. Then read
 - [PW 1.63 reds the Ubuntu chromium baseline on video+trace](project_pw163_ubuntu_chromium_video_trace_red.md) — official image, official test, no screencast-frame in the trace; blocks PR #234, nothing of ours under test
 - [WK conformance residual, Aug 2026](project_wk_conformance_residual_aug2026.md) — per-cluster verdicts (camera/mic genuine gap, modernizr key is `fontdisplay` not
 - [WK camera/mic — PW never wires permissions to getUserMedia](project_wk_camera_mic_and_noxserver_dispositioned.md) — bootstrap.diff wires `permissionForAutomation` into
-- [The conformance runner mirrors the consumer by hand](project_conformance_runner_mirrors_consumer.md) — `build-runner.sh` rewrites its own `pw_run.sh`, so a preload added only in
+- [The conformance runner mirrors the consumer by hand](project_conformance_runner_mirrors_consumer.md) — launchers shared (ff-launch.sh, wk-launch.sh); install steps still mirrored in build-runner.sh
 - [PW annotations decide a conformance red](project_pw_test_annotations_shape_conformance.md) — test.fail / host-gated isFrozenWebkit skips; PW 1.62.1 ships wk r2336 off base
 - [Headed chromium DCHECK/SYS_NICE fix](project_chromium_headed_dcheck_sys_nice.md) — chr-fs browser-deaths = DCHECK_ALWAYS_ON + setpriority-EPERM; fix `--cap-add
 
