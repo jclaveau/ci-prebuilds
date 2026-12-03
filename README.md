@@ -126,6 +126,26 @@ with the Node, pnpm and Playwright versions you need:
 > intermediates** — the consumer contract is `:latest` and the version-pinned tags above, on either
 > registry.
 
+#### A version-pinned tag stops moving once its minors do
+
+`promote` composes the pinned tag from the minors the release resolved, so when one of them moves,
+the old tag string is never written again: it keeps the build it had that day, and no later fix
+reaches it. `:latest` is the tag that moves.
+
+What that costs: the `docker` layer joins a group per docker gid a hosted runner ships, and gid
+`111` was added to that floor on 2026-11-21. A job pinning
+`ubuntu-dood-pnpm-gyp:ubuntu26.04-node24.22-pnpm12.16-gyp`, last published on 2026-11-05, still
+fails on a gid-`111` host with `docker.sock has gid 111, which this image bakes no group for, and
+sudo -n groupadd failed` — `prepare`'s runtime join needs `sudo`, which the default flavor drops.
+Repin, or take `-sudoer` until you can.
+
+Read a tag's real age before trusting it as the carrier of a fix, or as an arm of a measurement:
+
+```sh
+docker buildx imagetools inspect ghcr.io/jclaveau/ubuntu-dood-pnpm-gyp:latest \
+  --format '{{index .Image.Config.Labels "org.opencontainers.image.created"}} {{index .Image.Config.Labels "org.opencontainers.image.revision"}}'
+```
+
 ## Security
 
 - Once every deps are installed you may not require sudo anymore. So sudo is disabled by default
@@ -300,6 +320,45 @@ variable, which the action then validates instead of replacing. It has to stay u
 workspace; the one exception is a run under `act`, which sets `ACT` and serves a bound
 host store back from its own cache server, so there an absolute path outside is kept.
 
+## Costs the images do not cover
+
+Two steps a consumer writes itself, both measured on the
+[Planner](https://github.com/the-HipHipHip/Planner)'s e2e jobs on these images.
+
+### pnpm reinstalls the workspace inside the first `pnpm <script>` step
+
+pnpm 12 verifies the store before running a script, and installs the workspace when it disagrees
+— so a job with an explicit `pnpm install --frozen-lockfile` step pays the install twice, the
+second time inside whatever script step comes first. Turn the verification off and keep the
+install an explicit step:
+
+```yaml
+    env:
+      pnpm_config_verify_deps_before_run: false
+```
+
+With that, plus the install and the store-cache restore moved ahead of the step that boots the
+compose stack, install + stack went from 135.6 to 91.7 s a shard
+([Planner #824](https://github.com/the-HipHipHip/Planner/pull/824)).
+
+### codecov-action downloads its own CLI, and scans for coverage it will not find
+
+`codecov/codecov-action@v5` fetches a CLI build for the container's libc, then searches the
+workspace and runs its gcov and python plugins before uploading. Naming the file and dropping the
+plugins cut that step from 3.3 s (alpine) and 2.05 s (ubuntu):
+
+```yaml
+      - uses: codecov/codecov-action@v5
+        with:
+          files: ./coverage/lcov.info
+          disable_search: true
+          plugins: noop
+```
+
+What is left is the CLI's own local phase, where the musl build is still 1.81x the glibc one
+(5.94 vs 3.28 s) on the same runner class — the image's node does not run it, so no image change
+reaches it ([#350](https://github.com/jclaveau/ci-prebuilds/issues/350#issuecomment-7386005908)).
+
 ## The image's node and pnpm against the checkout's pins
 
 The image bakes node and pnpm, so the version a job runs is the image tag's, not the one the
@@ -343,6 +402,23 @@ consequences worth knowing: the actions run on the **image's** node whatever maj
 (GitHub already forces node20 actions onto node24 on its own runners), and each job container
 gets **one anonymous volume** on `$RUNNER_EXTERNALS_NODE_DIR`. See
 [node/README.md](node/README.md#alpine-the-runners-node-for-the-first-js-action).
+
+The shadow only covers the node major the image carries. When the runner resolves a newer one
+(`/__e/node26_alpine` against an image shadowing `node24_alpine`), that cold read is back, and the
+first step of the job hands it to the page cache instead:
+
+```yaml
+    steps:
+      # First, before any `uses:`: a JS action is what pays the cold read. A no-op while the
+      # image's own major is the one the runner resolves.
+      - run: '! command -v ci-prebuilds >/dev/null || ci-prebuilds fasten-js-actions'
+      - uses: actions/checkout@v7
+```
+
+The negated guard rather than `|| true`, so a job on another image stays silent while a tool that
+is there and breaks still fails the step. Ubuntu images do not ship the command — the runner's
+glibc node is already warm. See
+[node/README.md](node/README.md#warming-the-runners-node-when-it-outruns-the-image).
 
 
 ## Roadmap
