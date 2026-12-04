@@ -89,9 +89,11 @@ Image names follow `<os>-<mode>[-<layer>][-sudoer]`. Pick one of each axis:
 
 
 ### Tags
-Every combination is published with a `:latest` tag plus a version-pinned tag
-`<os><version>[-node<x.y>][-pnpm<x.y>][-pw<x.y>][-gyp][-sudoer]`. The versions move with every
-release, so the table shows the shape, not a promise. Examples as of 2026-10-12:
+Every combination is published with a `:latest` tag, a version-pinned tag
+`<os><version>[-node<x.y>][-pnpm<x.y>][-pw<x.y>][-gyp][-sudoer]`, and — for the images whose tag
+carries node — a [majors-only twin](#the-majors-only-twin-when-you-must-hold-a-major) of that pin
+with node and pnpm cut to `<x>`. The versions move with every release, so the table shows the
+shape, not a promise. Examples as of 2026-10-12:
 
 | Image | Version-pinned tag example |
 | --- | --- |
@@ -123,21 +125,31 @@ with the Node, pnpm and Playwright versions you need:
   revisions, so pin to the current `pw` minor on Alpine if you need all three browsers.
 
 > `ghcr.io/jclaveau/…:sha-<commit>`, `:edge` and `:buildcache` tags also exist but are **build
-> intermediates** — the consumer contract is `:latest` and the version-pinned tags above, on either
-> registry.
+> intermediates** — the consumer contract is `:latest`, the version-pinned tags above and the
+> majors-only twin below, on either registry.
 
 #### A version-pinned tag stops moving once its minors do
 
 `promote` composes the pinned tag from the minors the release resolved, so when one of them moves,
 the old tag string is never written again: it keeps the build it had that day, and no later fix
-reaches it. `:latest` is the tag that moves.
+reaches it. `:latest` moves, and so do the majors-only twin and the OS-only pin below.
 
 What that costs: the `docker` layer joins a group per docker gid a hosted runner ships, and gid
 `111` was added to that floor on 2026-11-21. A job pinning
 `ubuntu-dood-pnpm-gyp:ubuntu26.04-node24.22-pnpm12.16-gyp`, last published on 2026-11-05, still
-fails on a gid-`111` host with `docker.sock has gid 111, which this image bakes no group for, and
-sudo -n groupadd failed` — `prepare`'s runtime join needs `sudo`, which the default flavor drops.
-Repin to the majors-only twin below, or take `-sudoer` until you can.
+breaks on a gid-`111` host. `prepare` warns
+
+```
+::warning::/var/run/docker.sock has gid 111, which this image bakes no group for, and `sudo -n
+groupadd` failed (…): every docker call in this job will read "permission denied"
+```
+
+and returns, so what fails is the first step that touches docker. That build predates both the
+floor and the narrow `groupadd`/`usermod` sudo grant the runtime join needs, which `dood` has
+carried under its own `sudoers.d` name — surviving the hardened flavor's strip — only since
+2026-11-21. Take `-sudoer`, or move to `:latest` or to the twin of the major you are on: the
+majors-only twin below cannot rescue this pin, because no twin was ever pushed for node 24 (see
+its third limit).
 
 Read a tag's real age before trusting it as the carrier of a fix, or as an arm of a measurement:
 
@@ -148,8 +160,8 @@ docker buildx imagetools inspect ghcr.io/jclaveau/ubuntu-dood-pnpm-gyp:latest \
 
 #### The majors-only twin, when you must hold a major
 
-Every version-pinned tag is pushed with a twin on the same digest, with node and pnpm cut to their
-major:
+Each version-pinned tag whose image carries node is pushed, on a main release, with a twin on the
+same digest, node and pnpm cut to their major:
 
 | pinned, frozen at its build | twin, moves with that major |
 | --- | --- |
@@ -162,12 +174,18 @@ once and never again. Playwright keeps its minor — `@playwright/test` must equ
 browsers ([above](#playwright-version-must-match-exactly)) — and `-sudoer` lands on the twin too
 (`:ubuntu26.04-node24-pnpm12-gyp-sudoer`).
 
-Two limits:
+Three limits:
 
 - `gha-tools`, `dood` and `dind` carry no node in their tag, so they have no twin: their pin is the
-  OS version alone, and it moves.
+  OS version alone, and it moves — under a wider gate than the twin, since an on-demand build
+  rewrites it too.
 - A twin stops moving the day its major stops being built, exactly like a pin. It buys the fixes
   published while that major is on the matrix, not forever.
+- **Pin the twin before your major stops being the one that is built, not after.** Only a main
+  release writes a twin, and a main release resolves the primary versions, so the twin only ever
+  exists for the major already on the matrix. An off-primary major is built solely by the
+  issue-driven on-demand path, which publishes the minor pin and no twin — so a repo already
+  stranded on an older major has no twin to move to, and never will.
 
 ## Security
 
@@ -345,8 +363,8 @@ host store back from its own cache server, so there an absolute path outside is 
 
 ## Costs the images do not cover
 
-Two steps a consumer writes itself, both measured on the
-[Planner](https://github.com/the-HipHipHip/Planner)'s e2e jobs on these images.
+Two knobs a consumer sets itself, both measured on a private consumer repo's e2e jobs on these
+images.
 
 ### pnpm reinstalls the workspace inside the first `pnpm <script>` step
 
@@ -361,14 +379,13 @@ install an explicit step:
 ```
 
 With that, plus the install and the store-cache restore moved ahead of the step that boots the
-compose stack, install + stack went from 135.6 to 91.7 s a shard
-([Planner #824](https://github.com/the-HipHipHip/Planner/pull/824)).
+compose stack, install + stack went from 135.6 to 91.7 s a shard (1.48x).
 
 ### codecov-action downloads its own CLI, and scans for coverage it will not find
 
 `codecov/codecov-action@v5` fetches a CLI build for the container's libc, then searches the
 workspace and runs its gcov and python plugins before uploading. Naming the file and dropping the
-plugins cut that step from 3.3 s (alpine) and 2.05 s (ubuntu):
+plugins drop that phase, which costs 3.3 s on alpine and 2.05 s on ubuntu:
 
 ```yaml
       - uses: codecov/codecov-action@v5

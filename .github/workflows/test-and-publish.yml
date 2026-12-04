@@ -107,11 +107,13 @@ on:
       only_flavor:     { type: string,  default: '' }   # 'hardened' | 'sudoer' (CSV) | '' (both)
       publish_latest:  { type: boolean, default: true }
     outputs:
-      # Newline-separated `jclaveau/<os>-<image><flavor>:<pin>` strings —
-      # every consumer tag actually pushed by `promote`, aggregated from
-      # per-cell artifacts by the `aggregate-tags` job. Used by
-      # `on-demand-build.yml` to enumerate the published tags in the
-      # success comment instead of just linking to Docker Hub.
+      # Newline-separated `jclaveau/<os>-<image><flavor>:<pin>` strings — the
+      # version pin of each promoted cell, aggregated from per-cell artifacts
+      # by the `aggregate-tags` job. Used by `on-demand-build.yml` to enumerate
+      # the published tags in the success comment instead of just linking to
+      # Docker Hub. The pin only: `:latest` and the majors-only twin are both
+      # gated off on the `workflow_call` path that reads this output, so a cell
+      # publishes nothing else there.
       tags:
         description: Newline-separated repo:tag list pushed to Docker Hub by this run.
         value: ${{ jobs.aggregate-tags.outputs.tags }}
