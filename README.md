@@ -190,10 +190,12 @@ Four limits:
   Until one has run, that majors-only pin does not exist yet. The primary one stays on `:latest`'s
   gate, so an on-demand build of an older primary minor cannot drag it backwards.
 - **An on-demand build moves a majors-only pin forward only.** Before writing it, the build reads
-  the tags already published for that image, and leaves the tag where it is when a build of newer
-  node or pnpm minors under the same majors holds it: asking for node 24.19 once 24.22 has shipped
-  publishes `:ubuntu26.04-node24.19-pnpm12.16-gyp` and nothing else. Same when that tag list cannot
-  be read — the version pin ships, the moving tag stays, and the run says so in a `::warning::`.
+  every page of the tags already published for that image, and leaves the tag where it is when a
+  newer node minor **or** a newer pnpm minor under the same majors holds it — either on its own:
+  asking for node 24.19 once 24.22 has shipped publishes `:ubuntu26.04-node24.19-pnpm12.16-gyp` and
+  nothing else, and so does asking for node 24.25 with pnpm 12.15 while the tag holds pnpm 12.16.
+  Same when that tag list cannot be read, or runs past 20 pages of 1000 tags — the version pin
+  ships, the moving tag stays, and the run says so in a `::warning::`.
 
 ## Security
 

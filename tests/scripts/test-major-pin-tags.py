@@ -288,6 +288,9 @@ GUARD_ROWS = [
     # Only older minors, so this build is the newest the pin has carried.
     (("ubuntu26.04-node24.19-pnpm12.16-gyp", "ubuntu26.04-node24.22-pnpm12.15-gyp"),
      "true"),
+    # A newer node minor carrying an OLDER pnpm one: the pin holds pnpm 12.17, which this
+    # build would take back to 12.16, so it stays where it is.
+    (("ubuntu26.04-node24.19-pnpm12.17-gyp",), "false"),
     # Newer minors of ANOTHER majors-only pin — another node major, another OS version,
     # the moving tags — say nothing about this one.
     (("ubuntu26.04-node26.14-pnpm12.18-gyp", "ubuntu24.04-node24.25-pnpm12.16-gyp",
@@ -304,21 +307,52 @@ SUDOER_GUARD_ROWS = [
 # A `curl` whose first URL match decides what it answers, so the rows above drive the
 # step's tag listing without a network call. `STUB_CURL_FAIL` makes it exit like curl
 # does on an HTTP error (22), which is the only way the step can see a failed listing.
+# It answers in PAGES like GHCR does: with `STUB_TAGS_JSON_2` set it sends page 1 with a
+# `Link: rel="next"` header into the file `-D` names, and the `last=` URL of that header
+# gets page 2; with `STUB_TAGS_ENDLESS` set every page carries the header, so a step that
+# pages without a bound never stops. A relative URL exits 22: the step is the one that
+# has to turn the header's `/v2/…` into the absolute one curl can fetch.
 STUB_CURL = """#!/bin/sh
 if [ -n "${STUB_CURL_FAIL:-}" ]; then
   exit 22
 fi
+headers=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "-D" ]; then
+    headers="$arg"
+  fi
+  prev="$arg"
+done
+write_headers() {
+  [ -n "$headers" ] || return 0
+  if [ -n "$1" ]; then
+    printf 'HTTP/2 200\r\nlink: </v2/%s/tags/list?last=LAST&n=1000>; rel="next"\r\n\r\n' \
+      "$PACKAGE" > "$headers"
+  else
+    printf 'HTTP/2 200\r\n\r\n' > "$headers"
+  fi
+}
 for arg in "$@"; do
   case "$arg" in
     *ghcr.io/token*) printf '{"token":"stub-token"}'; exit 0;;
-    */tags/list*) cat "$STUB_TAGS_JSON"; exit 0;;
+    /v2/*) printf 'stub curl: relative URL %s\n' "$arg" >&2; exit 22;;
+    *last=LAST*)
+      write_headers "${STUB_TAGS_ENDLESS:-}"
+      cat "${STUB_TAGS_JSON_2:-$STUB_TAGS_JSON}"
+      exit 0;;
+    */tags/list*)
+      write_headers "${STUB_TAGS_ENDLESS:-}${STUB_TAGS_JSON_2:+page2}"
+      cat "$STUB_TAGS_JSON"
+      exit 0;;
   esac
 done
 exit 22
 """
 
 
-def pin_run(versions, image, flavor, primary, published=(), curl_fails=False):
+def pin_run(versions, image, flavor, primary, published=(), curl_fails=False,
+            published_page2=None, endless=False):
     """Run the step's script on one cell, with `curl` stubbed to answer `published`.
 
     Under `bash -e`, which is the shell GHA runs a `run:` body with (`bash -e {0}`, no
@@ -341,6 +375,12 @@ def pin_run(versions, image, flavor, primary, published=(), curl_fails=False):
                    STUB_TAGS_JSON=str(tags_json), **primary, **versions)
         if curl_fails:
             env["STUB_CURL_FAIL"] = "1"
+        if published_page2 is not None:
+            page2 = pathlib.Path(tmp) / "tags-page-2.json"
+            page2.write_text(json.dumps({"tags": list(published_page2)}))
+            env["STUB_TAGS_JSON_2"] = str(page2)
+        if endless:
+            env["STUB_TAGS_ENDLESS"] = "1"
         run = subprocess.run(["bash", "-e", "-c", SCRIPT], env=env,
                              capture_output=True, text=True)
         written = None if run.returncode else github_output(out, "pin")
@@ -408,19 +448,71 @@ check("unreadable tag listing names the package and the tag", unread_run.stdout,
       "::warning::the published tags of jclaveau/ubuntu-dood-pnpm-gyp could not be read,"
       " so this build does not move ubuntu26.04-node24-pnpm12-gyp\n")
 
-# A full page is the same case: the newest minors of this majors-only pin may be among
-# the tags the single request did not fetch.
+# A full page is NOT that case any more: 1000 tags is what GHCR puts on a page whatever
+# `n` asks, so a full page with no `Link: rel="next"` is the whole listing, and a bail-out
+# on its count would freeze every pin of the 20 packages that hold one.
 full_page_run, full_page = pin_run(
     FROZEN, "dood-pnpm-gyp", "", PRIMARY,
-    published=[f"main-{i:06d}" for i in range(1000)])
+    published=[f"sha-{i:06d}" for i in range(1000)])
 check("full tag page exits 0",
       (full_page_run.returncode, full_page_run.stderr), (0, ""))
-check("full tag page does not move the pin",
-      full_page and full_page.get("moves_majors_pin"), "false")
-check("full tag page names the page bound", full_page_run.stdout,
-      "::warning::jclaveau/ubuntu-dood-pnpm-gyp lists 1000 or more tags, so the newest"
-      " minors of ubuntu26.04-node24-pnpm12-gyp may be off the page read, and this build"
-      " does not move it\n")
+check("full tag page moves the pin",
+      full_page and full_page.get("moves_majors_pin"), "true")
+check("full tag page warns about nothing", full_page_run.stdout, "")
+
+# The tags that decide the move live on page 2 in the real packages: 1323 of
+# `ubuntu-dood-pnpm-gyp`'s 1439 tags are `sha-<sha>` ones, and every node24 version pin
+# sits past the first page. A read that stops at page 1 sees none of them, reads the pin
+# as unpublished, and moves it backwards onto an older minor without a word.
+paged_run, paged = pin_run(
+    FROZEN, "dood-pnpm-gyp", "", PRIMARY,
+    published=[f"sha-{i:06d}" for i in range(1000)],
+    published_page2=["ubuntu26.04-node24.25-pnpm12.16-gyp"])
+check("page 2 exits 0", (paged_run.returncode, paged_run.stderr), (0, ""))
+check("a newer minor on page 2 holds the pin",
+      paged and paged.get("moves_majors_pin"), "false")
+check("a newer minor on page 2 is named", paged_run.stdout,
+      "::notice::ubuntu26.04-node24-pnpm12-gyp holds the node/pnpm minors 24.25.12.16,"
+      " newer than this build's 24.22.12.16, so it stays on them\n")
+
+# The same read, page 2 holding only older minors: paging answers the question, it does
+# not freeze the pin.
+older_page2_run, older_page2 = pin_run(
+    FROZEN, "dood-pnpm-gyp", "", PRIMARY,
+    published=[f"sha-{i:06d}" for i in range(1000)],
+    published_page2=["ubuntu26.04-node24.19-pnpm12.16-gyp"])
+check("older minors on page 2 exit 0",
+      (older_page2_run.returncode, older_page2_run.stderr), (0, ""))
+check("older minors on page 2 move the pin",
+      older_page2 and older_page2.get("moves_majors_pin"), "true")
+check("older minors on page 2 warn about nothing", older_page2_run.stdout, "")
+
+# A listing that never ends is the unreadable case: the step stops at its page bound and
+# says so, rather than deciding on the pages it did read.
+endless_run, endless = pin_run(FROZEN, "dood-pnpm-gyp", "", PRIMARY,
+                               published=["ubuntu26.04-node24.19-pnpm12.16-gyp"],
+                               endless=True)
+check("an endless listing exits 0",
+      (endless_run.returncode, endless_run.stderr), (0, ""))
+check("an endless listing does not move the pin",
+      endless and endless.get("moves_majors_pin"), "false")
+check("an endless listing names the page bound", endless_run.stdout,
+      "::warning::the published tags of jclaveau/ubuntu-dood-pnpm-gyp run past 20 pages"
+      " of 1000, so this build does not move ubuntu26.04-node24-pnpm12-gyp\n")
+
+# node and pnpm are compared as two fields, not as one `sort -V` key: `24.22.12.15` sorts
+# above `24.19.12.16`, so a single key would let this build's newer node minor carry its
+# OLDER pnpm minor onto the tag.
+BACKWARD_PNPM = dict(FROZEN, PNPM="pnpm12.15")
+fields_run, fields = pin_run(BACKWARD_PNPM, "dood-pnpm-gyp", "", PRIMARY,
+                             published=["ubuntu26.04-node24.19-pnpm12.16-gyp"])
+check("a newer node minor with an older pnpm one exits 0",
+      (fields_run.returncode, fields_run.stderr), (0, ""))
+check("a newer node minor does not carry an older pnpm one onto the pin",
+      fields and fields.get("moves_majors_pin"), "false")
+check("the pnpm minor that holds the pin is named", fields_run.stdout,
+      "::notice::ubuntu26.04-node24-pnpm12-gyp holds the node/pnpm minors 24.19.12.16,"
+      " newer than this build's 24.22.12.15, so it stays on them\n")
 
 # The step refuses rather than defaulting when a primary resolution never arrived: an
 # empty value reads as off-primary, so every on-demand build would move a majors-only pin.
