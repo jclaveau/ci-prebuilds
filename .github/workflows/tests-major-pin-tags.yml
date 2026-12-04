@@ -1,10 +1,13 @@
 name: tests-major-pin-tags
 
 # The 11 rows of what `promote` composes beside the version pin: the majors-only twin
-# a consumer can keep repinning to once the minors move. A minor-pinned string is never
-# written again after that day, so the twin is the only moving tag below `:latest`, and
-# nothing but a row catches a cut that drops playwright's minor or the `-sudoer` suffix.
-# Runs the `pin` step's own script. No network, no image, seconds.
+# a consumer can keep repinning to while its major is the one being built. A minor-pinned
+# string is never written again once a minor moves, where the twin is rewritten by every
+# release that resolves that major, and nothing but a row catches a cut that drops
+# playwright's minor or the `-sudoer` suffix. The twin is not the only moving tag below
+# `:latest` — the OS-only pin of `gha-tools`/`dood`/`dind` moves too, under a wider gate.
+# Runs the `pin` step's own script and reads its `env:` block. No network, no image,
+# seconds.
 
 on:
   pull_request:

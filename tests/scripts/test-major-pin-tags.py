@@ -37,24 +37,82 @@ def check(label, got, want):
         print(f"FAIL {label}\n  got:  {got!r}\n  want: {want!r}")
 
 
-def pin_script():
-    """The `run:` body of promote's `- id: pin` step, dedented."""
+def refuse(reason):
+    """A reader that cannot find what it reads says so, and never reports rows."""
+    print(f"REFUSED: {reason}", file=sys.stderr)
+    sys.exit(2)
+
+
+def pin_step_lines():
+    """`promote`'s `- id: pin` step, from its id line to the next step of that job."""
     lines = TP.splitlines()
-    start = lines.index("      - id: pin")
-    run = next(i for i in range(start, len(lines)) if lines[i] == "        run: |")
-    body = []
-    for line in lines[run + 1:]:
-        if line.strip() and not line.startswith(" " * 10):
+    promote_at = lines.index("  promote:")
+    # `id: pin` with or without a `name:` above it, so naming the step is not a refusal.
+    ids = [i for i, line in enumerate(lines)
+           if line.strip() in ("- id: pin", "id: pin") and i > promote_at]
+    if len(ids) != 1:
+        refuse(f"{WF.name} holds {len(ids)} `id: pin` steps in `promote`, wanted 1")
+    start = next(i for i in range(ids[0], promote_at, -1)
+                 if lines[i].startswith("      - "))
+    end = next((i for i in range(start + 1, len(lines))
+                if lines[i].startswith("      - ")), len(lines))
+    return lines[start:end]
+
+
+STEP = pin_step_lines()
+
+
+def pin_step_env():
+    """`NAME: <expression>` of the step's `env:` block — what the script reads."""
+    if "        env:" not in STEP:
+        refuse("promote's `pin` step has no `env:` block, so its script reads nothing")
+    block = {}
+    for line in STEP[STEP.index("        env:") + 1:]:
+        if not line.startswith(" " * 10):
             break
-        body.append(line[10:])
-    return "\n".join(body)
+        name, _, expression = line.strip().partition(": ")
+        block[name] = expression
+    return block
 
 
-SCRIPT = pin_script()
+def pin_step_script():
+    """The `run:` body of the step, dedented."""
+    runs = [i for i, line in enumerate(STEP) if line.strip().startswith("run:")]
+    if len(runs) != 1:
+        refuse(f"promote's `pin` step holds {len(runs)} `run:` keys, wanted 1")
+    header = STEP[runs[0]].strip()
+    if header not in ("run: |", "run: |-"):
+        refuse(f"promote's `pin` step writes {header!r}, which this reader cannot dedent")
+    return "\n".join(line[10:] for line in STEP[runs[0] + 1:])
+
+
+SCRIPT = pin_step_script()
 
 # A `${{ }}` expression in the script would be a literal here and silently void
 # every row below, so the step keeps its matrix inputs in `env:`.
 check("pin script has no workflow expression", "${{" in SCRIPT, False)
+
+
+def alpine_or_ubuntu(output):
+    """The ternary a version var takes: the `alpine_*` output on an alpine cell."""
+    return ("${{ matrix.os == 'alpine' && needs.versions.outputs.alpine_" + output
+            + " || needs.versions.outputs." + output + " }}")
+
+
+WANT_ENV = {
+    "OS": alpine_or_ubuntu("os"),
+    "NODE": alpine_or_ubuntu("node"),
+    "PNPM": alpine_or_ubuntu("pnpm"),
+    "PW": alpine_or_ubuntu("pw"),
+    "IMAGE": "${{ matrix.image }}",
+    "FLAVOR": "${{ matrix.flavor }}",
+}
+# The rows below supply these themselves, so without these checks the whole `env:`
+# block could go and they would all still pass — while every cell published
+# `<image>:` and every alpine cell shipped the ubuntu minors.
+PIN_ENV = pin_step_env()
+for name, expression in WANT_ENV.items():
+    check(f"env {name}", PIN_ENV.get(name), expression)
 
 UBUNTU = {"OS": "ubuntu26.04", "NODE": "node26.14", "PNPM": "pnpm12.18", "PW": "pw1.62"}
 ALPINE = {"OS": "alpine3.24", "NODE": "node26.13", "PNPM": "pnpm12.18", "PW": "pw1.62"}
@@ -93,20 +151,31 @@ for versions, image, flavor, want_tag, want_major in ROWS:
                    GITHUB_OUTPUT=str(out), **versions)
         run = subprocess.run(["bash", "-c", SCRIPT], env=env,
                              capture_output=True, text=True)
+        label = (f"{versions['OS']} {versions['NODE']} {image}"
+                 f"{flavor or ' (hardened)'}")
         if run.returncode != 0:
-            failures += 1
-            checks += 1
-            print(f"FAIL {image}{flavor}: pin script exited {run.returncode}\n"
-                  f"  {run.stderr.strip()}")
+            # Two, so the tally's denominator does not move with the failure, and
+            # both streams, because this workflow reports with `::error::` on stdout.
+            failures += 2
+            checks += 2
+            print(f"FAIL {label}: pin script exited {run.returncode}\n"
+                  f"  {(run.stderr + run.stdout).strip()}")
             continue
-        got = dict(line.split("=", 1) for line in out.read_text().splitlines())
-    label = f"{versions['OS']} {image}{flavor or ' (hardened)'}"
+        got = {}
+        for line in out.read_text().splitlines():
+            name, separator, value = line.partition("=")
+            if not separator:
+                refuse(f"the `pin` step wrote {line!r} to GITHUB_OUTPUT,"
+                       " which is not `name=value`")
+            got[name] = value
     check(f"{label} tag", got.get("tag"), want_tag)
     check(f"{label} major_tag", got.get("major_tag"), want_major)
 
-# An empty value would publish `<image>:` and fail the push, and the twin MOVES,
-# so it is gated like `:latest`: an on-demand build of an off-primary pin must not
-# drag the major's tag back onto an older minor.
+# The twin MOVES, so it is gated like `:latest`: an on-demand build of an off-primary
+# pin must not drag the major's tag back onto an older minor. The `major_tag != ''`
+# half is defensive only — `docker/metadata-action@v6` discards a raw tag whose value
+# is empty (`setVersion` returns early on `val.length == 0`) rather than publishing
+# `<image>:`, so an ungated empty twin would be silently dropped, not a failed push.
 MOVING_GATE = (
     "github.event_name == 'push' || github.event_name == 'schedule' "
     "|| (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') "
