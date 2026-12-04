@@ -182,13 +182,18 @@ Three limits:
   on-demand build rewrites it too.
 - A majors-only pin stops moving the day its major stops being built, exactly like a pin. It buys
   the fixes published while that major is still built, not forever.
-- **The majors-only pin of a major that is no longer primary is written only by an on-demand build
-  of that major.** A main release resolves the primary versions, so it writes the primary major's
-  majors-only pin alone. Ask for your own major on the issue-driven on-demand path: that build
-  pushes the minor pin and `<os>-node24-pnpm12-gyp` on the same digest, and every later build of
-  node 24 moves it. Until such a build has run, the majors-only pin of a stranded major does not
-  exist yet. The primary major's majors-only pin stays on `:latest`'s gate, so an on-demand build of
-  an older primary-major minor cannot drag it backwards.
+- **A majors-only pin whose node major, pnpm major or OS version is not the primary one is written
+  only by an on-demand build carrying it.** A main release resolves the primary versions, so it
+  writes the primary majors-only pin alone. Ask for yours on the issue-driven on-demand path: that
+  build pushes the minor pin and `<os>-node24-pnpm12-gyp` on the same digest, and names both in its
+  "Build complete. Published:" comment. Every later on-demand build of those majors moves it on.
+  Until one has run, that majors-only pin does not exist yet. The primary one stays on `:latest`'s
+  gate, so an on-demand build of an older primary minor cannot drag it backwards.
+- **An on-demand build moves a majors-only pin forward only.** Before writing it, the build reads
+  the tags already published for that image, and leaves the tag where it is when a build of newer
+  node or pnpm minors under the same majors holds it: asking for node 24.19 once 24.22 has shipped
+  publishes `:ubuntu26.04-node24.19-pnpm12.16-gyp` and nothing else. Same when that tag list cannot
+  be read — the version pin ships, the moving tag stays, and the run says so in a `::warning::`.
 
 ## Security
 

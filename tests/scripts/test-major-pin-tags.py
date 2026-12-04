@@ -10,15 +10,18 @@ keep repinning to, so these rows pin what it is composed of: node and pnpm cut t
 their major, playwright left exact (the checkout's `@playwright/test` must equal the
 shipped browsers), no majors-only pin at all for an image whose tag carries no node,
 and the `-sudoer` suffix on both or neither. They also pin WHEN it is published
-outside the moving gate — a build of a major that is not the primary one, which no
-main release will ever write again — and that the primary major is read from each node
-stage's ARG default rather than coming out empty, which would mark every cell
-off-primary.
+outside the moving gate — a build whose tag carries a node major, a pnpm major or an OS
+version that is not the primary one, which no main release will ever write again — that
+the primary resolutions are read from the ARG default of the stage that installs each
+rather than coming out empty, which would mark every cell off-primary, and that such a
+build only moves its majors-only pin FORWARD: the package's published tags are read, and
+a request for older minors than the tag already holds leaves it where it is.
 
 The `pin` step's script is read out of the workflow and RUN, so the rows test the
 composition itself and not a copy of it. The gate on the majors-only pin's tag is a
 literal assertion: GitHub resolves those expressions, so there is nothing to execute.
 """
+import json
 import os
 import pathlib
 import re
@@ -79,14 +82,16 @@ def job_outputs(job):
     return block
 
 
-def step_lines(job, step_id):
-    """A job's `- id: <step_id>` step, from its id line to the next step of that job."""
+def step_lines(job, step_id=None, step_name=None):
+    """A job's `- id: <step_id>` or `- name: <step_name>` step, from that line to the
+    next step of that job. A step with no output of its own has no id to read it by."""
     lines = job_lines(job)
     # The id with or without a `name:` above it, so naming the step is not a refusal.
-    ids = [i for i, line in enumerate(lines)
-           if line.strip() in (f"- id: {step_id}", f"id: {step_id}")]
+    wanted = (f"- name: {step_name}",) if step_id is None else (
+        f"- id: {step_id}", f"id: {step_id}")
+    ids = [i for i, line in enumerate(lines) if line.strip() in wanted]
     if len(ids) != 1:
-        refuse(f"{WF.name} holds {len(ids)} `id: {step_id}` steps in `{job}`, wanted 1")
+        refuse(f"{WF.name} holds {len(ids)} {wanted[0]!r} steps in `{job}`, wanted 1")
     start = next(i for i in range(ids[0], -1, -1)
                  if lines[i].startswith("      - "))
     # Any line shallower than the step's keys ends it: the next step, or a comment
@@ -98,7 +103,7 @@ def step_lines(job, step_id):
 
 
 STEP = step_lines("promote", "pin")
-PRIMARY_STEP = step_lines("github-context", "primary_node")
+PRIMARY_STEP = step_lines("github-context", "primary_versions")
 
 
 def step_env(step, label):
@@ -139,7 +144,8 @@ def step_script(step, label):
 
 
 SCRIPT = step_script(STEP, "promote's `pin` step")
-PRIMARY_SCRIPT = step_script(PRIMARY_STEP, "github-context's `primary_node` step")
+PRIMARY_SCRIPT = step_script(PRIMARY_STEP,
+                             "github-context's `primary_versions` step")
 
 # A `${{ }}` expression in the script would be a literal here and silently void
 # every row below, so the step keeps its matrix inputs in `env:`.
@@ -163,6 +169,17 @@ WANT_ENV = {
         "${{ matrix.os == 'alpine'"
         " && needs.github-context.outputs.alpine_primary_node_major"
         " || needs.github-context.outputs.primary_node_major }}"),
+    # pnpm installs from one stage for both arms, so it has one output and no ternary.
+    "PRIMARY_PNPM_MAJOR": "${{ needs.github-context.outputs.primary_pnpm_major }}",
+    "PRIMARY_OS": (
+        "${{ matrix.os == 'alpine'"
+        " && needs.github-context.outputs.alpine_primary_os"
+        " || needs.github-context.outputs.primary_os }}"),
+    # The package whose published tags say whether this build's minors are the newest
+    # the majors-only pin has carried, and the credentials that read them.
+    "PACKAGE": "jclaveau/${{ matrix.os }}-${{ matrix.image }}${{ matrix.flavor }}",
+    "REGISTRY_USER": "${{ github.actor }}",
+    "REGISTRY_TOKEN": "${{ secrets.GITHUB_TOKEN }}",
 }
 # The rows below supply these themselves, so without these checks the whole `env:`
 # block could go and they would all still pass — while every cell published
@@ -171,23 +188,33 @@ PIN_ENV = step_env(STEP, "promote's `pin` step")
 for name, expression in WANT_ENV.items():
     check(f"env {name}", PIN_ENV.get(name), expression)
 
-# The producer half of that chain. Without these, deleting `github-context`'s two
+# The producer half of that chain. Without these, deleting `github-context`'s
 # `outputs:` lines leaves every row below green while `needs.github-context.outputs.
 # primary_node_major` resolves to '' on every cell — which `pin` refuses, so each
 # promote cell exits 1.
 CONTEXT_OUTPUTS = job_outputs("github-context")
-for output in ("primary_node_major", "alpine_primary_node_major"):
+for output in ("primary_node_major", "alpine_primary_node_major", "primary_pnpm_major",
+               "primary_os", "alpine_primary_os"):
     check(f"github-context wires {output}", CONTEXT_OUTPUTS.get(output),
-          "${{ steps.primary_node.outputs." + output + " }}")
+          "${{ steps.primary_versions.outputs." + output + " }}")
 
 UBUNTU = {"OS": "ubuntu26.04", "NODE": "node26.14", "PNPM": "pnpm12.18", "PW": "pw1.62"}
 ALPINE = {"OS": "alpine3.24", "NODE": "node26.13", "PNPM": "pnpm12.18", "PW": "pw1.62"}
 # The minors Planner's dead pin was built from, 2026-11-05.
 FROZEN = {"OS": "ubuntu26.04", "NODE": "node24.22", "PNPM": "pnpm12.16", "PW": "pw1.54"}
-# The primary major the rows run under, a fixture like the minors above: UBUNTU and
-# ALPINE are then primary builds and FROZEN is off-primary. The real one is read per
-# arm at runtime, from the ARG default of that arm's node stage (rows below).
-PRIMARY_NODE_MAJOR = "node26"
+# The primary resolutions the rows run under, fixtures like the minors above: UBUNTU and
+# ALPINE are then primary builds, FROZEN and OLD_OS are off-primary. The real ones are
+# read at runtime, from the ARG default of the stage that installs each (rows below).
+PRIMARY = {"PRIMARY_NODE_MAJOR": "node26", "PRIMARY_PNPM_MAJOR": "pnpm12",
+           "PRIMARY_OS": "ubuntu26.04"}
+ALPINE_PRIMARY = dict(PRIMARY, PRIMARY_OS="alpine3.24")
+# An on-demand build of the previous Ubuntu LTS: primary node and pnpm, off-primary OS.
+OLD_OS = {"OS": "ubuntu24.04", "NODE": "node26.14", "PNPM": "pnpm12.18", "PW": "pw1.62"}
+
+
+def cell_primary(versions):
+    return ALPINE_PRIMARY if versions["OS"].startswith("alpine") else PRIMARY
+
 
 ROWS = [
     (UBUNTU, "gha-tools", "", "ubuntu26.04", ""),
@@ -211,52 +238,123 @@ ROWS = [
      "alpine3.24-node26-pnpm12-pw1.62-gyp-sudoer"),
     (FROZEN, "dood-pnpm-gyp", "",
      "ubuntu26.04-node24.22-pnpm12.16-gyp", "ubuntu26.04-node24-pnpm12-gyp"),
+    (OLD_OS, "dood-pnpm-gyp", "",
+     "ubuntu24.04-node26.14-pnpm12.18-gyp", "ubuntu24.04-node26-pnpm12-gyp"),
 ]
 
 # Whether the cell publishes its majors-only pin outside the moving gate, per (versions,
-# the primary major at that time, image, flavor, off_primary_major). True in exactly one
-# case: the built major is not the primary one, so no main release will ever write that
-# major's majors-only pin and only on-demand builds of it move the tag.
+# the primary resolutions at that time, image, flavor, off_primary_major). True when a
+# segment the TAG carries is not the primary one, so no main release will ever write that
+# majors-only pin and only on-demand builds of those majors move the tag.
 OFF_PRIMARY_ROWS = [
-    (UBUNTU, PRIMARY_NODE_MAJOR, "dood-pnpm-gyp", "", "false"),
-    (ALPINE, PRIMARY_NODE_MAJOR, "dind-playwright-gyp", "-sudoer", "false"),
-    # An image with no node in its tag has no majors-only pin to move, primary major or
-    # not.
-    (FROZEN, PRIMARY_NODE_MAJOR, "gha-tools", "", "false"),
-    (FROZEN, PRIMARY_NODE_MAJOR, "dood-node", "", "true"),
+    (UBUNTU, PRIMARY, "dood-pnpm-gyp", "", "false"),
+    (ALPINE, ALPINE_PRIMARY, "dind-playwright-gyp", "-sudoer", "false"),
+    # An image with no node in its tag has no majors-only pin to move, primary or not.
+    (FROZEN, PRIMARY, "gha-tools", "", "false"),
+    (OLD_OS, PRIMARY, "gha-tools", "", "false"),
+    (FROZEN, PRIMARY, "dood-node", "", "true"),
     # Planner's stranded pin: node 24 built while node 26 is primary. Its majors-only pin
     # exists from the next on-demand build of node 24 onward, and that build moves it.
-    (FROZEN, PRIMARY_NODE_MAJOR, "dood-pnpm-gyp", "", "true"),
-    (FROZEN, PRIMARY_NODE_MAJOR, "dind-pnpm-gyp", "-sudoer", "true"),
+    (FROZEN, PRIMARY, "dood-pnpm-gyp", "", "true"),
+    (FROZEN, PRIMARY, "dind-pnpm-gyp", "-sudoer", "true"),
     # The same minors back when node 24 WAS primary: an on-demand build of an older
     # minor of the primary major leaves its majors-only pin to the moving gate, so the tag
     # cannot be dragged backwards onto that older minor.
-    (FROZEN, "node24", "dood-pnpm-gyp", "", "false"),
+    (FROZEN, dict(PRIMARY, PRIMARY_NODE_MAJOR="node24"), "dood-pnpm-gyp", "", "false"),
+    # The pnpm major and the OS version compose the same tag, so an off-primary one of
+    # either publishes its own majors-only pin for the same reason the node major does.
+    (UBUNTU, dict(PRIMARY, PRIMARY_PNPM_MAJOR="pnpm11"), "dood-pnpm-gyp", "", "true"),
+    (OLD_OS, PRIMARY, "dood-pnpm-gyp", "", "true"),
+    (ALPINE, PRIMARY, "dind-playwright-gyp", "-sudoer", "true"),
+    # `dood-node` carries no pnpm, so its majors-only pin is the string a main release
+    # writes whatever pnpm the build installed: an off-primary pnpm major cannot move it.
+    (UBUNTU, dict(PRIMARY, PRIMARY_PNPM_MAJOR="pnpm11"), "dood-node", "", "false"),
 ]
 
+# An off-primary build moves its majors-only pin FORWARD only, so what it may do depends
+# on the tags the package already holds: (published tags, off_primary_major). The cell is
+# FROZEN `dood-pnpm-gyp`, whose majors-only pin is `ubuntu26.04-node24-pnpm12-gyp` and
+# whose own minors are node 24.22 / pnpm 12.16.
+GUARD_ROWS = [
+    # Nothing published yet: the first on-demand build of node 24 creates the pin.
+    ((), "true"),
+    # A newer node minor holds the pin, so this older request leaves it where it is.
+    (("ubuntu26.04-node24.25-pnpm12.16-gyp",), "false"),
+    # A newer pnpm minor under the same two majors holds it just as much.
+    (("ubuntu26.04-node24.22-pnpm12.17-gyp",), "false"),
+    # These very minors, rebuilt: the tag may be rewritten onto the new digest.
+    (("ubuntu26.04-node24.22-pnpm12.16-gyp",), "true"),
+    # Only older minors, so this build is the newest the pin has carried.
+    (("ubuntu26.04-node24.19-pnpm12.16-gyp", "ubuntu26.04-node24.22-pnpm12.15-gyp"),
+     "true"),
+    # Newer minors of ANOTHER majors-only pin — another node major, another OS version,
+    # the moving tags — say nothing about this one.
+    (("ubuntu26.04-node26.14-pnpm12.18-gyp", "ubuntu24.04-node24.25-pnpm12.16-gyp",
+      "ubuntu26.04-node24-pnpm12-gyp", "latest", "main-9ba47b9"), "true"),
+]
 
-def pin_outputs(versions, image, flavor, primary_node_major, label, row_checks):
-    """Run the step's script on one cell; its GITHUB_OUTPUT as a dict, or None."""
-    global failures, checks
+# The same, for the `-sudoer` flavor: its tags carry the suffix, and the hardened tags of
+# a newer minor live in another package altogether, so they cannot hold its pin.
+SUDOER_GUARD_ROWS = [
+    (("ubuntu26.04-node24.25-pnpm12.16-gyp-sudoer",), "false"),
+    (("ubuntu26.04-node24.25-pnpm12.16-gyp",), "true"),
+]
+
+# A `curl` whose first URL match decides what it answers, so the rows above drive the
+# step's tag listing without a network call. `STUB_CURL_FAIL` makes it exit like curl
+# does on an HTTP error (22), which is the only way the step can see a failed listing.
+STUB_CURL = """#!/bin/sh
+if [ -n "${STUB_CURL_FAIL:-}" ]; then
+  exit 22
+fi
+for arg in "$@"; do
+  case "$arg" in
+    *ghcr.io/token*) printf '{"token":"stub-token"}'; exit 0;;
+    */tags/list*) cat "$STUB_TAGS_JSON"; exit 0;;
+  esac
+done
+exit 22
+"""
+
+
+def pin_run(versions, image, flavor, primary, published=(), curl_fails=False):
+    """Run the step's script on one cell, with `curl` stubbed to answer `published`."""
     with tempfile.TemporaryDirectory() as tmp:
         out = pathlib.Path(tmp) / "github_output"
         out.touch()
+        tags_json = pathlib.Path(tmp) / "tags.json"
+        tags_json.write_text(json.dumps({"tags": list(published)}))
+        curl = pathlib.Path(tmp) / "curl"
+        curl.write_text(STUB_CURL)
+        curl.chmod(0o755)
+        os_name = "alpine" if versions["OS"].startswith("alpine") else "ubuntu"
         env = dict(os.environ, IMAGE_VARIANT=image, FLAVOR_SUFFIX=flavor,
-                   PRIMARY_NODE_MAJOR=primary_node_major,
-                   GITHUB_OUTPUT=str(out), **versions)
+                   GITHUB_OUTPUT=str(out), PATH=f"{tmp}:{os.environ['PATH']}",
+                   PACKAGE=f"jclaveau/{os_name}-{image}{flavor}",
+                   REGISTRY_USER="stub-actor", REGISTRY_TOKEN="stub-token",
+                   STUB_TAGS_JSON=str(tags_json), **primary, **versions)
+        if curl_fails:
+            env["STUB_CURL_FAIL"] = "1"
         run = subprocess.run(["bash", "-c", SCRIPT], env=env,
                              capture_output=True, text=True)
-        if run.returncode != 0:
-            # The caller's own count, so the tally's denominator does not move with
-            # the failure, and both streams, because this workflow reports with
-            # `::error::` on stdout.
-            failures += row_checks
-            checks += row_checks
-            print(f"FAIL {label}: pin script exited {run.returncode}\n"
-                  f"  {(run.stderr + run.stdout).strip()}")
-            return None
-        got = github_output(out, "pin")
-    return got
+        written = None if run.returncode else github_output(out, "pin")
+    return run, written
+
+
+def pin_outputs(versions, image, flavor, primary, label, row_checks, published=(),
+                curl_fails=False):
+    """`pin_run`'s GITHUB_OUTPUT as a dict, or None once the exit is charged."""
+    global failures, checks
+    run, written = pin_run(versions, image, flavor, primary, published, curl_fails)
+    if written is None:
+        # The caller's own count, so the tally's denominator does not move with
+        # the failure, and both streams, because this workflow reports with
+        # `::error::` on stdout.
+        failures += row_checks
+        checks += row_checks
+        print(f"FAIL {label}: pin script exited {run.returncode}\n"
+              f"  {(run.stderr + run.stdout).strip()}")
+    return written
 
 
 def cell_label(versions, image, flavor):
@@ -265,76 +363,131 @@ def cell_label(versions, image, flavor):
 
 for versions, image, flavor, want_tag, want_major in ROWS:
     label = cell_label(versions, image, flavor)
-    got = pin_outputs(versions, image, flavor, PRIMARY_NODE_MAJOR, label, 2)
+    got = pin_outputs(versions, image, flavor, cell_primary(versions), label, 2)
     if got is not None:
         check(f"{label} tag", got.get("tag"), want_tag)
         check(f"{label} majors_pin_tag", got.get("majors_pin_tag"), want_major)
 
-for versions, primary_major, image, flavor, want_off_primary in OFF_PRIMARY_ROWS:
-    label = f"{cell_label(versions, image, flavor)} under primary {primary_major}"
-    got = pin_outputs(versions, image, flavor, primary_major, label, 1)
+for versions, primary, image, flavor, want_off_primary in OFF_PRIMARY_ROWS:
+    label = (f"{cell_label(versions, image, flavor)} under primary"
+             f" {primary['PRIMARY_OS']} {primary['PRIMARY_NODE_MAJOR']}"
+             f" {primary['PRIMARY_PNPM_MAJOR']}")
+    got = pin_outputs(versions, image, flavor, primary, label, 1)
     if got is not None:
         check(f"{label} off_primary_major", got.get("off_primary_major"),
               want_off_primary)
 
-# The step refuses rather than defaulting when the primary major never arrived: an
+for published, want_off_primary in GUARD_ROWS:
+    label = f"node24.22/pnpm12.16 against {published or '()'}"
+    got = pin_outputs(FROZEN, "dood-pnpm-gyp", "", PRIMARY, label, 1, published)
+    if got is not None:
+        check(f"{label} off_primary_major", got.get("off_primary_major"),
+              want_off_primary)
+
+for published, want_off_primary in SUDOER_GUARD_ROWS:
+    label = f"node24.22/pnpm12.16 -sudoer against {published}"
+    got = pin_outputs(FROZEN, "dind-pnpm-gyp", "-sudoer", PRIMARY, label, 1, published)
+    if got is not None:
+        check(f"{label} off_primary_major", got.get("off_primary_major"),
+              want_off_primary)
+
+# A build that cannot read the published tags cannot tell a forward move from a backward
+# one, so it keeps its version pin and says why it left the moving tag alone.
+unread_run, unread = pin_run(FROZEN, "dood-pnpm-gyp", "", PRIMARY, curl_fails=True)
+check("unreadable tag listing exits 0",
+      (unread_run.returncode, unread_run.stderr), (0, ""))
+check("unreadable tag listing does not move the pin",
+      unread and unread.get("off_primary_major"), "false")
+check("unreadable tag listing names the package and the tag", unread_run.stdout,
+      "::warning::the published tags of jclaveau/ubuntu-dood-pnpm-gyp could not be read,"
+      " so this build does not move ubuntu26.04-node24-pnpm12-gyp\n")
+
+# A full page is the same case: the newest minors of this majors-only pin may be among
+# the tags the single request did not fetch.
+full_page_run, full_page = pin_run(
+    FROZEN, "dood-pnpm-gyp", "", PRIMARY,
+    published=[f"main-{i:06d}" for i in range(1000)])
+check("full tag page exits 0",
+      (full_page_run.returncode, full_page_run.stderr), (0, ""))
+check("full tag page does not move the pin",
+      full_page and full_page.get("off_primary_major"), "false")
+check("full tag page names the page bound", full_page_run.stdout,
+      "::warning::jclaveau/ubuntu-dood-pnpm-gyp lists 1000 or more tags, so the newest"
+      " minors of ubuntu26.04-node24-pnpm12-gyp may be off the page read, and this build"
+      " does not move it\n")
+
+# The step refuses rather than defaulting when a primary resolution never arrived: an
 # empty value reads as off-primary, so every on-demand build would move a majors-only pin.
-with tempfile.TemporaryDirectory() as tmp:
-    out = pathlib.Path(tmp) / "github_output"
-    out.touch()
-    empty_major_run = subprocess.run(
-        ["bash", "-c", SCRIPT], capture_output=True, text=True,
-        env=dict(os.environ, IMAGE_VARIANT="dood-pnpm-gyp", FLAVOR_SUFFIX="",
-                 PRIMARY_NODE_MAJOR="", GITHUB_OUTPUT=str(out), **UBUNTU))
-check("empty PRIMARY_NODE_MAJOR refused", empty_major_run.returncode, 1)
-check("empty PRIMARY_NODE_MAJOR names itself", empty_major_run.stderr,
-      "::error::the primary node major is empty, so promote cannot tell an"
-      " off-primary build from a primary one\n")
+for empty, what in (("PRIMARY_NODE_MAJOR", "node major"),
+                    ("PRIMARY_PNPM_MAJOR", "pnpm major"),
+                    ("PRIMARY_OS", "OS version")):
+    empty_run, _ = pin_run(UBUNTU, "dood-pnpm-gyp", "", dict(PRIMARY, **{empty: ""}))
+    check(f"empty {empty} refused", empty_run.returncode, 1)
+    check(f"empty {empty} names itself", empty_run.stderr,
+          f"::error::the primary {what} is empty, so promote cannot tell an"
+          " off-primary build from a primary one\n")
 
 
-# What the primary major is READ from: the ARG default of each node stage, which is
-# what a build passing no `node_version` installs. Without these rows the reader could
-# return nothing and every on-demand build would look off-primary and move a majors-only
-# pin.
-def arg_default_node_major(dockerfile):
+# What the primary resolutions are READ from: the ARG default of the stage that installs
+# each, which is what a build passing no version input installs. Without these rows the
+# reader could return nothing and every on-demand build would look off-primary and move a
+# majors-only pin.
+def arg_default(dockerfile, arg, prefix, cut):
     # `newline=""` and a split on "\n" so a CRLF line ends in the `\r` the step's
     # `$`-anchored sed also refuses, instead of being translated away here.
     for line in (ROOT / dockerfile).read_text(newline="").split("\n"):
-        default = re.fullmatch(r"ARG NODE_VERSION=([0-9][0-9.]*)", line)
+        default = re.fullmatch(f"ARG {arg}=([0-9][0-9.]*)", line)
         if default:
-            return "node" + default.group(1).split(".")[0]
-    refuse(f"{dockerfile} declares no `ARG NODE_VERSION=<version>` default,"
+            version = default.group(1)
+            return prefix + (version.split(".")[0] if cut == "major" else version)
+    refuse(f"{dockerfile} declares no `ARG {arg}=<version>` default,"
            " so this row has no want")
 
 
 with tempfile.TemporaryDirectory() as tmp:
     out = pathlib.Path(tmp) / "github_output"
     out.touch()
-    primary_node_run = subprocess.run(
+    primary_versions_run = subprocess.run(
         ["bash", "-c", PRIMARY_SCRIPT], cwd=ROOT, capture_output=True, text=True,
         env=dict(os.environ, GITHUB_OUTPUT=str(out)))
-    check("primary_node step exits 0",
-          (primary_node_run.returncode, primary_node_run.stderr.strip()), (0, ""))
-    primary_node_outputs = github_output(out, "primary_node")
-check("primary_node_major read from node/Dockerfile",
-      primary_node_outputs.get("primary_node_major"),
-      arg_default_node_major("node/Dockerfile"))
-check("alpine_primary_node_major read from node/Dockerfile.alpine",
-      primary_node_outputs.get("alpine_primary_node_major"),
-      arg_default_node_major("node/Dockerfile.alpine"))
+    check("primary_versions step exits 0",
+          (primary_versions_run.returncode, primary_versions_run.stderr.strip()), (0, ""))
+    primary_versions = github_output(out, "primary_versions")
+for output, dockerfile, arg, prefix, cut in (
+        ("primary_node_major", "node/Dockerfile", "NODE_VERSION", "node", "major"),
+        ("alpine_primary_node_major", "node/Dockerfile.alpine", "NODE_VERSION", "node",
+         "major"),
+        ("primary_pnpm_major", "pnpm/Dockerfile", "PNPM_VERSION", "pnpm", "major"),
+        ("primary_os", "ubuntu-gha-tools/Dockerfile", "OS_VERSION", "ubuntu", "full"),
+        ("alpine_primary_os", "alpine-gha-tools/Dockerfile", "OS_VERSION", "alpine",
+         "full")):
+    check(f"{output} read from {dockerfile}", primary_versions.get(output),
+          arg_default(dockerfile, arg, prefix, cut))
 # A Dockerfile with no ARG default stops the run: the alternative is an empty output
 # that reads as off-primary on every cell.
-with tempfile.TemporaryDirectory() as tmp:
-    (pathlib.Path(tmp) / "node").mkdir()
-    (pathlib.Path(tmp) / "node/Dockerfile").write_text("FROM ubuntu:26.04\n")
-    (pathlib.Path(tmp) / "node/Dockerfile.alpine").write_text("FROM alpine:3.24\n")
-    argless_dockerfile_run = subprocess.run(
-        ["bash", "-c", PRIMARY_SCRIPT], cwd=tmp, capture_output=True, text=True,
-        env=dict(os.environ, GITHUB_OUTPUT="/dev/null"))
-check("ARG-less node/Dockerfile refused", argless_dockerfile_run.returncode, 1)
-check("ARG-less node/Dockerfile names itself", argless_dockerfile_run.stderr,
-      "::error::node/Dockerfile declares no ARG NODE_VERSION=<version> default,"
-      " so the primary node major cannot be read\n")
+ARGLESS = {
+    "node/Dockerfile": ("ARG NODE_VERSION=<version>", "node major"),
+    "pnpm/Dockerfile": ("ARG PNPM_VERSION=<version>", "pnpm major"),
+    "ubuntu-gha-tools/Dockerfile": ("ARG OS_VERSION=<version>", "OS version"),
+}
+for argless, (declaration, what) in ARGLESS.items():
+    with tempfile.TemporaryDirectory() as tmp:
+        for dockerfile, text in (
+                ("node/Dockerfile", "ARG NODE_VERSION=26.13.0\n"),
+                ("node/Dockerfile.alpine", "ARG NODE_VERSION=26.13.0\n"),
+                ("pnpm/Dockerfile", "ARG PNPM_VERSION=12.18.0\n"),
+                ("ubuntu-gha-tools/Dockerfile", "ARG OS_VERSION=26.04\n"),
+                ("alpine-gha-tools/Dockerfile", "ARG OS_VERSION=3.24\n")):
+            path = pathlib.Path(tmp) / dockerfile
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("" if dockerfile == argless else text)
+        argless_run = subprocess.run(
+            ["bash", "-c", PRIMARY_SCRIPT], cwd=tmp, capture_output=True, text=True,
+            env=dict(os.environ, GITHUB_OUTPUT="/dev/null"))
+    check(f"ARG-less {argless} refused", argless_run.returncode, 1)
+    check(f"ARG-less {argless} names itself", argless_run.stderr,
+          f"::error::{argless} declares no {declaration} default,"
+          f" so the primary {what} cannot be read\n")
 
 # The majors-only pin MOVES, so the primary major's is gated like `:latest`: an on-demand
 # build of an older primary-major minor must not drag that tag back onto it. Off-primary,
@@ -362,6 +515,52 @@ promote = promote[:promote.index("      - name: Write tag fragment")]
 check("promote pushes meta's whole tag list", (
     """jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON\""""
 ) in promote, True)
+
+# The fragment `aggregate-tags` collects is what `on-demand-build.yml` prints under
+# "Build complete. Published:", so an off-primary build lists its majors-only pin there
+# too: that is the tag README tells a consumer holding a major to repin to, and the
+# requester has no other place to learn it now exists for them.
+FRAGMENT_STEP = step_lines("promote", step_name="Write tag fragment")
+FRAGMENT_SCRIPT = step_script(FRAGMENT_STEP, "promote's tag fragment step")
+check("fragment script has no workflow expression", "${{" in FRAGMENT_SCRIPT, False)
+FRAGMENT_ENV = step_env(FRAGMENT_STEP, "promote's tag fragment step")
+for name, expression in (
+        ("IMAGE",
+         "jclaveau/${{ matrix.os }}-${{ matrix.image }}${{ matrix.flavor }}"),
+        ("TAG", "${{ steps.pin.outputs.tag }}"),
+        ("MAJORS_PIN_TAG", "${{ steps.pin.outputs.majors_pin_tag }}"),
+        ("OFF_PRIMARY_MAJOR", "${{ steps.pin.outputs.off_primary_major }}"),
+        ("FRAGMENT",
+         "/tmp/tag/tag-${{ matrix.os }}-${{ matrix.image }}"
+         "${{ matrix.flavor || '-hardened' }}.txt")):
+    check(f"fragment env {name}", FRAGMENT_ENV.get(name), expression)
+
+FRAGMENT_ROWS = [
+    # A main release: the majors-only pin is pushed by the moving gate, not by this cell,
+    # and the requester of an on-demand build of the primary resolution must not read it
+    # as a tag this build published.
+    ("ubuntu26.04-node26.14-pnpm12.18-gyp", "ubuntu26.04-node26-pnpm12-gyp", "false",
+     "jclaveau/ubuntu-dood-pnpm-gyp:ubuntu26.04-node26.14-pnpm12.18-gyp\n"),
+    ("ubuntu26.04-node24.22-pnpm12.16-gyp", "ubuntu26.04-node24-pnpm12-gyp", "true",
+     "jclaveau/ubuntu-dood-pnpm-gyp:ubuntu26.04-node24.22-pnpm12.16-gyp\n"
+     "jclaveau/ubuntu-dood-pnpm-gyp:ubuntu26.04-node24-pnpm12-gyp\n"),
+    # An image with no node in its tag has no majors-only pin, so there is one line to
+    # write whatever the gate says.
+    ("ubuntu26.04", "", "false", "jclaveau/ubuntu-gha-tools:ubuntu26.04\n"),
+]
+for tag, majors_pin_tag, off_primary_major, want_fragment in FRAGMENT_ROWS:
+    image = "jclaveau/ubuntu-gha-tools" if majors_pin_tag == "" \
+        else "jclaveau/ubuntu-dood-pnpm-gyp"
+    with tempfile.TemporaryDirectory() as tmp:
+        fragment = pathlib.Path(tmp) / "tag-ubuntu-dood-pnpm-gyp-hardened.txt"
+        fragment_run = subprocess.run(
+            ["bash", "-c", FRAGMENT_SCRIPT], capture_output=True, text=True,
+            env=dict(os.environ, IMAGE=image, TAG=tag, MAJORS_PIN_TAG=majors_pin_tag,
+                     OFF_PRIMARY_MAJOR=off_primary_major, FRAGMENT=str(fragment)))
+        label = f"fragment of {tag} off-primary {off_primary_major}"
+        check(f"{label} exits 0",
+              (fragment_run.returncode, fragment_run.stderr), (0, ""))
+        check(label, fragment.read_text() if fragment.exists() else None, want_fragment)
 
 print(f"{checks - failures}/{checks} checks passed")
 sys.exit(1 if failures else 0)

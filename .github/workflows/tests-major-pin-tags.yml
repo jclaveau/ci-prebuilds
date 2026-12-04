@@ -5,11 +5,13 @@ name: tests-major-pin-tags
 # minor moves, where the majors-only pin is rewritten by every build that resolves that major — a
 # main release for the primary major, an on-demand build for any other one. Nothing but a
 # row catches a cut that drops playwright's minor or the `-sudoer` suffix, a majors-only pin moved
-# by an on-demand build of an older PRIMARY-major minor, or a primary major read as empty —
-# which would mark every cell off-primary and move a majors-only pin per on-demand run. The
-# majors-only pin is not the only moving tag below `:latest` — the OS-only pin of
-# `gha-tools`/`dood`/`dind` moves too, under a wider gate. Runs the `pin` and `primary_node` steps'
-# own scripts and reads `pin`'s `env:` block. No network, no image, seconds.
+# by an on-demand build of an older minor — of the PRIMARY majors, which the moving gate holds, or
+# of its own, which the published-tag read holds — a majors-only pin the off-primary arm never
+# publishes because it keys on the node major alone, or a primary resolution read as empty, which
+# would mark every cell off-primary and move a majors-only pin per on-demand run. The majors-only
+# pin is not the only moving tag below `:latest` — the OS-only pin of `gha-tools`/`dood`/`dind`
+# moves too, under a wider gate. Runs the `pin`, `primary_versions` and tag-fragment steps' own
+# scripts, with `curl` stubbed for the tag read, and reads their `env:` blocks. No image, seconds.
 
 on:
   pull_request:
@@ -17,10 +19,13 @@ on:
       - '.github/workflows/test-and-publish.yml'
       - 'tests/scripts/test-major-pin-tags.py'
       - '.github/workflows/tests-major-pin-tags.yml'
-      # The primary major is read from these two ARG defaults, so a bump or a rename
-      # of either is what the reader rows are there to catch.
+      # The primary resolutions are read from these ARG defaults, so a bump or a rename
+      # of any of them is what the reader rows are there to catch.
       - 'node/Dockerfile'
       - 'node/Dockerfile.alpine'
+      - 'pnpm/Dockerfile'
+      - 'ubuntu-gha-tools/Dockerfile'
+      - 'alpine-gha-tools/Dockerfile'
   push:
     branches: [main]
     paths:
@@ -28,6 +33,9 @@ on:
       - 'tests/scripts/test-major-pin-tags.py'
       - 'node/Dockerfile'
       - 'node/Dockerfile.alpine'
+      - 'pnpm/Dockerfile'
+      - 'ubuntu-gha-tools/Dockerfile'
+      - 'alpine-gha-tools/Dockerfile'
 
 permissions:
   contents: read
