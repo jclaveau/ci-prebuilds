@@ -147,9 +147,9 @@ groupadd` failed (…): every docker call in this job will read "permission deni
 and returns, so what fails is the first step that touches docker. That build predates both the
 floor and the narrow `groupadd`/`usermod` sudo grant the runtime join needs, which `dood` has
 carried under its own `sudoers.d` name — surviving the hardened flavor's strip — only since
-2026-11-21. Take `-sudoer`, or move to `:latest` or to the twin of the major you are on: the
-majors-only twin below cannot rescue this pin, because no twin was ever pushed for node 24 (see
-its third limit).
+2026-11-21. Take `-sudoer`, or move to `:latest`, or ask for an on-demand build of the major you
+are on: that build pushes the majors-only twin below, and the twin then carries this fix and every
+later one for that major.
 
 Read a tag's real age before trusting it as the carrier of a fix, or as an arm of a measurement:
 
@@ -160,8 +160,8 @@ docker buildx imagetools inspect ghcr.io/jclaveau/ubuntu-dood-pnpm-gyp:latest \
 
 #### The majors-only twin, when you must hold a major
 
-Each version-pinned tag whose image carries node is pushed, on a main release, with a twin on the
-same digest, node and pnpm cut to their major:
+Each version-pinned tag whose image carries node is pushed with a twin on the same digest, node
+and pnpm cut to their major:
 
 | pinned, frozen at its build | twin, moves with that major |
 | --- | --- |
@@ -169,9 +169,10 @@ same digest, node and pnpm cut to their major:
 | `:alpine3.24-node24.18-pnpm12.11-pw1.62` | `:alpine3.24-node24-pnpm12-pw1.62` |
 
 Pin the twin when your repo cannot follow `:latest` across a node major but still wants the fixes:
-it is rewritten on every release that resolves that major, where the minor-pinned string is written
-once and never again. Playwright keeps its minor — `@playwright/test` must equal the shipped
-browsers ([above](#playwright-version-must-match-exactly)) — and `-sudoer` lands on the twin too
+it is rewritten by every build that resolves that major, where the minor-pinned string is written
+once and never again. A main release writes the primary major's twin; an on-demand build of any
+other major writes that major's. Playwright keeps its minor — `@playwright/test` must equal the
+shipped browsers ([above](#playwright-version-must-match-exactly)) — and `-sudoer` lands on it too
 (`:ubuntu26.04-node24-pnpm12-gyp-sudoer`).
 
 Three limits:
@@ -181,11 +182,13 @@ Three limits:
   rewrites it too.
 - A twin stops moving the day its major stops being built, exactly like a pin. It buys the fixes
   published while that major is on the matrix, not forever.
-- **Pin the twin before your major stops being the one that is built, not after.** Only a main
-  release writes a twin, and a main release resolves the primary versions, so the twin only ever
-  exists for the major already on the matrix. An off-primary major is built solely by the
-  issue-driven on-demand path, which publishes the minor pin and no twin — so a repo already
-  stranded on an older major has no twin to move to, and never will.
+- **The twin of a major that is no longer primary is written only by an on-demand build of that
+  major.** A main release resolves the primary versions, so it writes the primary major's twin
+  alone. Ask for your own major on the issue-driven on-demand path: that build pushes the minor
+  pin and `<os>-node24-pnpm12-gyp` on the same digest, and every later build of node 24 moves it.
+  Until such a build has run, the twin of a stranded major does not exist yet. The primary major's
+  twin stays on `:latest`'s gate, so an on-demand build of an older primary-major minor cannot
+  drag it backwards.
 
 ## Security
 

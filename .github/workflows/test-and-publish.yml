@@ -184,6 +184,12 @@ jobs:
       # pnpm_gyp, playwright} → bool. Each test job gates on the relevant
       # key via fromJSON(); skipped tests don't block the `promote` gate.
       test_filters: ${{ steps.matrices.outputs.test_filters }}
+      # The node major a build that passes no `node_version` resolves, per OS arm.
+      # `promote` compares the built major to it: a build of ANOTHER major is
+      # off-primary, so it may move its own major's majors-only twin while the
+      # primary major's twin stays on the moving gate.
+      primary_node_major:        ${{ steps.primary_node.outputs.primary_node_major }}
+      alpine_primary_node_major: ${{ steps.primary_node.outputs.alpine_primary_node_major }}
     steps:
       # for debug only
       - run: sudo cat /etc/passwd
@@ -213,6 +219,28 @@ jobs:
       # used later
       - id: extract_docker_group_id
         run: 'echo "docker_group_id=$(getent group docker | cut -d: -f3)" >> "$GITHUB_OUTPUT"'
+
+      # The primary node major, read from the ARG default of each node stage: that
+      # default is exactly what a build passing no `node_version` installs. An empty
+      # read would mark every cell off-primary, so every on-demand build would move a
+      # twin; a missing default therefore stops the run instead of defaulting.
+      - id: primary_node
+        run: |
+          set -euo pipefail
+          read_node_major() {
+            version=$(sed -n 's/^ARG NODE_VERSION=\([0-9][0-9.]*\)$/\1/p' "$1" | head -1)
+            if [ -z "$version" ]; then
+              echo "::error::$1 declares no ARG NODE_VERSION=<version> default, so the" \
+                "primary node major cannot be read" >&2
+              exit 1
+            fi
+            printf 'node%s' "${version%%.*}"
+          }
+          # `var=$(f)` propagates f's exit code under `set -e`; `echo "x=$(f)"` would not.
+          primary=$(read_node_major node/Dockerfile)
+          alpine_primary=$(read_node_major node/Dockerfile.alpine)
+          echo "primary_node_major=${primary}" >> "$GITHUB_OUTPUT"
+          echo "alpine_primary_node_major=${alpine_primary}" >> "$GITHUB_OUTPUT"
 
       # Build the JSON arrays the downstream matrices consume.
       - id: matrices
@@ -2665,6 +2693,7 @@ jobs:
           PW: ${{ matrix.os == 'alpine' && needs.versions.outputs.alpine_pw || needs.versions.outputs.pw }}
           IMAGE: ${{ matrix.image }}
           FLAVOR: ${{ matrix.flavor }}
+          PRIMARY_NODE_MAJOR: ${{ matrix.os == 'alpine' && needs.github-context.outputs.alpine_primary_node_major || needs.github-context.outputs.primary_node_major }}
         run: |
           case "$IMAGE" in
             gha-tools|dood|dind)                     TAG="${OS}";;
@@ -2686,6 +2715,20 @@ jobs:
           if [ "$MAJOR_TAG" = "$TAG" ]; then
             MAJOR_TAG=""
           fi
+          # Whether this build may move its twin outside the moving gate. A major that
+          # is NOT the primary one is reached only through the issue-driven on-demand
+          # path, and that build is the only writer its twin will ever have again, so it
+          # publishes it. A build of the PRIMARY major does not: an on-demand build of an
+          # older primary-major minor would drag `<os>-node26-pnpm12-gyp` back onto it.
+          if [ -z "$PRIMARY_NODE_MAJOR" ]; then
+            echo "::error::the primary node major is empty, so promote cannot tell an" \
+              "off-primary build from a primary one" >&2
+            exit 1
+          fi
+          OFF_PRIMARY_MAJOR=false
+          if [ -n "$MAJOR_TAG" ] && [ "${NODE%%.*}" != "$PRIMARY_NODE_MAJOR" ]; then
+            OFF_PRIMARY_MAJOR=true
+          fi
           # The hardened flavor (= consumer default) keeps the original tag.
           # The sudoer flavor gains a `-sudoer` tag suffix so an on-demand request
           # for it produces a self-describing pin (image namespace `-sudoer` alone
@@ -2696,8 +2739,13 @@ jobs:
               MAJOR_TAG="${MAJOR_TAG}-sudoer"
             fi
           fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "major_tag=${MAJOR_TAG}" >> "$GITHUB_OUTPUT"
+          # One redirect for the three: shellcheck refuses individual ones past two
+          # (SC2129), and actionlint runs shellcheck over every `run:` body.
+          {
+            echo "tag=${TAG}"
+            echo "major_tag=${MAJOR_TAG}"
+            echo "off_primary_major=${OFF_PRIMARY_MAJOR}"
+          } >> "$GITHUB_OUTPUT"
       - id: meta
         uses: docker/metadata-action@v6
         with:
@@ -2716,10 +2764,13 @@ jobs:
             # for the workflow_call path.
             type=raw,value=latest,enable=${{ github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_call' && inputs.publish_latest) }}
             type=raw,value=${{ steps.pin.outputs.tag }},enable=${{ github.event_name != 'pull_request' }}
-            # The majors-only twin moves, so it is gated like `:latest` and not like
-            # the pin: an on-demand build of an off-primary version pin would otherwise
-            # drag `<os>-node24-pnpm12-gyp` back onto an older minor of that same major.
-            type=raw,value=${{ steps.pin.outputs.major_tag }},enable=${{ steps.pin.outputs.major_tag != '' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_call' && inputs.publish_latest)) }}
+            # The majors-only twin moves, so for the PRIMARY major it is gated like
+            # `:latest`: an on-demand build of an older primary-major minor must not drag
+            # `<os>-node26-pnpm12-gyp` back onto that minor. A build of any OTHER major
+            # publishes its own twin whatever the event — that on-demand build is the only
+            # writer it will ever have again, and the major it names is neither the one
+            # `:latest` carries nor the one the gated twin carries, so nothing moves back.
+            type=raw,value=${{ steps.pin.outputs.major_tag }},enable=${{ steps.pin.outputs.major_tag != '' && (steps.pin.outputs.off_primary_major == 'true' || github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_call' && inputs.publish_latest)) }}
             type=sha,prefix={{branch}}-
             type=ref,event=branch
             type=semver,pattern={{version}}
