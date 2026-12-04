@@ -434,13 +434,13 @@ first step of the job hands it to the page cache instead:
     steps:
       # First, before any `uses:`: a JS action is what pays the cold read. A no-op while the
       # image's own major is the one the runner resolves.
-      - run: '! command -v ci-prebuilds >/dev/null || ci-prebuilds fasten-js-actions'
+      - run: '! command -v fasten-js-actions >/dev/null || ci-prebuilds fasten-js-actions'
       - uses: actions/checkout@v7
 ```
 
-The negated guard rather than `|| true`, so a job on another image stays silent while a tool that
-is there and breaks still fails the step. Ubuntu images do not ship the command — the runner's
-glibc node is already warm. See
+The guard names `fasten-js-actions` and not `ci-prebuilds`: ubuntu images ship the dispatcher
+without that tool, and the dispatcher refuses a tool it does not carry with exit 2. Why the guard
+is negated rather than `|| true`, and what it costs on each image:
 [node/README.md](node/README.md#warming-the-runners-node-when-it-outruns-the-image).
 
 
