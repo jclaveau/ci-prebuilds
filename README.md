@@ -91,7 +91,7 @@ Image names follow `<os>-<mode>[-<layer>][-sudoer]`. Pick one of each axis:
 ### Tags
 Every combination is published with a `:latest` tag, a version-pinned tag
 `<os><version>[-node<x.y>][-pnpm<x.y>][-pw<x.y>][-gyp][-sudoer]`, and — for the images whose tag
-carries node — a [majors-only twin](#the-majors-only-twin-when-you-must-hold-a-major) of that pin
+carries node — the [majors-only pin](#the-majors-only-pin-when-you-must-hold-a-major), that tag
 with node and pnpm cut to `<x>`. The versions move with every release, so the table shows the
 shape, not a promise. Examples as of 2026-10-12:
 
@@ -126,13 +126,13 @@ with the Node, pnpm and Playwright versions you need:
 
 > `ghcr.io/jclaveau/…:sha-<commit>`, `:edge` and `:buildcache` tags also exist but are **build
 > intermediates** — the consumer contract is `:latest`, the version-pinned tags above and the
-> majors-only twin below, on either registry.
+> majors-only pin below, on either registry.
 
 #### A version-pinned tag stops moving once its minors do
 
 `promote` composes the pinned tag from the minors the release resolved, so when one of them moves,
 the old tag string is never written again: it keeps the build it had that day, and no later fix
-reaches it. `:latest` moves, and so do the majors-only twin and the OS-only pin below.
+reaches it. `:latest` moves, and so do the majors-only pin and the OS-only pin below.
 
 What that costs: the `docker` layer joins a group per docker gid a hosted runner ships, and gid
 `111` was added to that floor on 2026-11-21. A job pinning
@@ -148,8 +148,8 @@ and returns, so what fails is the first step that touches docker. That build pre
 floor and the narrow `groupadd`/`usermod` sudo grant the runtime join needs, which `dood` has
 carried under its own `sudoers.d` name — surviving the hardened flavor's strip — only since
 2026-11-21. Take `-sudoer`, or move to `:latest`, or ask for an on-demand build of the major you
-are on: that build pushes the majors-only twin below, and the twin then carries this fix and every
-later one for that major.
+are on: that build pushes the majors-only pin below, and the majors-only pin then carries this fix
+and every later one for that major.
 
 Read a tag's real age before trusting it as the carrier of a fix, or as an arm of a measurement:
 
@@ -158,37 +158,37 @@ docker buildx imagetools inspect ghcr.io/jclaveau/ubuntu-dood-pnpm-gyp:latest \
   --format '{{index .Image.Config.Labels "org.opencontainers.image.created"}} {{index .Image.Config.Labels "org.opencontainers.image.revision"}}'
 ```
 
-#### The majors-only twin, when you must hold a major
+#### The majors-only pin, when you must hold a major
 
-Each version-pinned tag whose image carries node is pushed with a twin on the same digest, node
-and pnpm cut to their major:
+Each version-pinned tag whose image carries node is pushed with a majors-only pin on the same
+digest, node and pnpm cut to their major:
 
-| pinned, frozen at its build | twin, moves with that major |
+| pinned, frozen at its build | majors-only pin, moves with that major |
 | --- | --- |
 | `:ubuntu26.04-node24.22-pnpm12.16-gyp` | `:ubuntu26.04-node24-pnpm12-gyp` |
 | `:alpine3.24-node24.18-pnpm12.11-pw1.62` | `:alpine3.24-node24-pnpm12-pw1.62` |
 
-Pin the twin when your repo cannot follow `:latest` across a node major but still wants the fixes:
-it is rewritten by every build that resolves that major, where the minor-pinned string is written
-once and never again. A main release writes the primary major's twin; an on-demand build of any
-other major writes that major's. Playwright keeps its minor — `@playwright/test` must equal the
-shipped browsers ([above](#playwright-version-must-match-exactly)) — and `-sudoer` lands on it too
-(`:ubuntu26.04-node24-pnpm12-gyp-sudoer`).
+Use the majors-only pin when your repo cannot follow `:latest` across a node major but still wants
+the fixes: it is rewritten by every build that resolves that major, where the minor-pinned string is
+written once and never again. A main release writes the primary major's majors-only pin; an
+on-demand build of any other major writes that major's. Playwright keeps its minor —
+`@playwright/test` must equal the shipped browsers ([above](#playwright-version-must-match-exactly))
+— and `-sudoer` lands on it too (`:ubuntu26.04-node24-pnpm12-gyp-sudoer`).
 
 Three limits:
 
-- `gha-tools`, `dood` and `dind` carry no node in their tag, so they have no twin: their pin is the
-  OS version alone, and it moves — under a wider gate than the twin, since an on-demand build
-  rewrites it too.
-- A twin stops moving the day its major stops being built, exactly like a pin. It buys the fixes
-  published while that major is on the matrix, not forever.
-- **The twin of a major that is no longer primary is written only by an on-demand build of that
-  major.** A main release resolves the primary versions, so it writes the primary major's twin
-  alone. Ask for your own major on the issue-driven on-demand path: that build pushes the minor
-  pin and `<os>-node24-pnpm12-gyp` on the same digest, and every later build of node 24 moves it.
-  Until such a build has run, the twin of a stranded major does not exist yet. The primary major's
-  twin stays on `:latest`'s gate, so an on-demand build of an older primary-major minor cannot
-  drag it backwards.
+- `gha-tools`, `dood` and `dind` carry no node in their tag, so they have no majors-only pin: their
+  pin is the OS version alone, and it moves — under a wider gate than the majors-only pin, since an
+  on-demand build rewrites it too.
+- A majors-only pin stops moving the day its major stops being built, exactly like a pin. It buys
+  the fixes published while that major is on the matrix, not forever.
+- **The majors-only pin of a major that is no longer primary is written only by an on-demand build
+  of that major.** A main release resolves the primary versions, so it writes the primary major's
+  majors-only pin alone. Ask for your own major on the issue-driven on-demand path: that build
+  pushes the minor pin and `<os>-node24-pnpm12-gyp` on the same digest, and every later build of
+  node 24 moves it. Until such a build has run, the majors-only pin of a stranded major does not
+  exist yet. The primary major's majors-only pin stays on `:latest`'s gate, so an on-demand build of
+  an older primary-major minor cannot drag it backwards.
 
 ## Security
 

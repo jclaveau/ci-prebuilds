@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""Unit test for the majors-only twin `promote` pushes beside the version pin.
+"""Unit test for the majors-only pin `promote` pushes beside the version pin.
 
 A minor-pinned tag is composed from the minors `versions` resolves, so the day a
 minor moves the old string is never written again: `ubuntu-dood-pnpm-gyp:ubuntu
 26.04-node24.22-pnpm12.16-gyp` is a 2026-11-05 build, and the docker.sock gid
-floor of 2026-11-21 never reached it. The twin (`ubuntu26.04-node24-pnpm12-gyp`)
-is the tag a consumer who must hold node 24 can keep repinning to, so these rows
-pin what it is composed of: node and pnpm cut to their major, playwright left
-exact (the checkout's `@playwright/test` must equal the shipped browsers), no
-twin at all for an image whose tag carries no node, and the `-sudoer` suffix on
-both or neither. They also pin WHEN it is published outside the moving gate — a
-build of a major that is not the primary one, the only writer such a twin will
-ever have again — and that the primary major is read from each node stage's ARG
-default rather than coming out empty, which would mark every cell off-primary.
+floor of 2026-11-21 never reached it. The majors-only pin
+(`ubuntu26.04-node24-pnpm12-gyp`) is the tag a consumer who must hold node 24 can
+keep repinning to, so these rows pin what it is composed of: node and pnpm cut to
+their major, playwright left exact (the checkout's `@playwright/test` must equal the
+shipped browsers), no majors-only pin at all for an image whose tag carries no node,
+and the `-sudoer` suffix on both or neither. They also pin WHEN it is published
+outside the moving gate — a build of a major that is not the primary one, the only
+writer such a majors-only pin will ever have again — and that the primary major is
+read from each node stage's ARG default rather than coming out empty, which would
+mark every cell off-primary.
 
 The `pin` step's script is read out of the workflow and RUN, so the rows test the
-composition itself and not a copy of it. The gate on the twin's tag is a literal
-assertion: GitHub resolves those expressions, so there is nothing to execute.
+composition itself and not a copy of it. The gate on the majors-only pin's tag is a
+literal assertion: GitHub resolves those expressions, so there is nothing to execute.
 """
 import os
 import pathlib
@@ -111,8 +112,8 @@ WANT_ENV = {
     "NODE": alpine_or_ubuntu("node"),
     "PNPM": alpine_or_ubuntu("pnpm"),
     "PW": alpine_or_ubuntu("pw"),
-    "IMAGE": "${{ matrix.image }}",
-    "FLAVOR": "${{ matrix.flavor }}",
+    "IMAGE_VARIANT": "${{ matrix.image }}",
+    "FLAVOR_SUFFIX": "${{ matrix.flavor }}",
     "PRIMARY_NODE_MAJOR": (
         "${{ matrix.os == 'alpine'"
         " && needs.github-context.outputs.alpine_primary_node_major"
@@ -158,23 +159,24 @@ ROWS = [
      "ubuntu26.04-node24.22-pnpm12.16-gyp", "ubuntu26.04-node24-pnpm12-gyp"),
 ]
 
-# Whether the cell publishes its twin outside the moving gate, per (versions, the
-# primary major at that time, image, flavor, off_primary_major). True in exactly one
+# Whether the cell publishes its majors-only pin outside the moving gate, per (versions,
+# the primary major at that time, image, flavor, off_primary_major). True in exactly one
 # case: the built major is not the primary one, so this on-demand build is the only
-# writer that major's twin will ever have again.
+# writer that major's majors-only pin will ever have again.
 OFF_PRIMARY_ROWS = [
     (UBUNTU, PRIMARY, "dood-pnpm-gyp", "", "false"),
     (ALPINE, PRIMARY, "dind-playwright-gyp", "-sudoer", "false"),
-    # An image with no node in its tag has no twin to move, primary major or not.
+    # An image with no node in its tag has no majors-only pin to move, primary major or
+    # not.
     (UBUNTU, PRIMARY, "gha-tools", "", "false"),
     (FROZEN, PRIMARY, "dood-node", "", "true"),
-    # Planner's stranded pin: node 24 built while node 26 is primary. Its twin exists
-    # from the next on-demand build of node 24 onward, and that build moves it.
+    # Planner's stranded pin: node 24 built while node 26 is primary. Its majors-only pin
+    # exists from the next on-demand build of node 24 onward, and that build moves it.
     (FROZEN, PRIMARY, "dood-pnpm-gyp", "", "true"),
     (FROZEN, PRIMARY, "dind-pnpm-gyp", "-sudoer", "true"),
     # The same minors back when node 24 WAS primary: an on-demand build of an older
-    # minor of the primary major leaves its twin to the moving gate, so the tag cannot
-    # be dragged backwards onto that older minor.
+    # minor of the primary major leaves its majors-only pin to the moving gate, so the tag
+    # cannot be dragged backwards onto that older minor.
     (FROZEN, "node24", "dood-pnpm-gyp", "", "false"),
 ]
 
@@ -185,7 +187,7 @@ def pin_outputs(versions, image, flavor, primary_node_major, label):
     with tempfile.TemporaryDirectory() as tmp:
         out = pathlib.Path(tmp) / "github_output"
         out.touch()
-        env = dict(os.environ, IMAGE=image, FLAVOR=flavor,
+        env = dict(os.environ, IMAGE_VARIANT=image, FLAVOR_SUFFIX=flavor,
                    PRIMARY_NODE_MAJOR=primary_node_major,
                    GITHUB_OUTPUT=str(out), **versions)
         run = subprocess.run(["bash", "-c", SCRIPT], env=env,
@@ -217,7 +219,7 @@ for versions, image, flavor, want_tag, want_major in ROWS:
     got = pin_outputs(versions, image, flavor, PRIMARY, label)
     if got is not None:
         check(f"{label} tag", got.get("tag"), want_tag)
-        check(f"{label} major_tag", got.get("major_tag"), want_major)
+        check(f"{label} majors_pin_tag", got.get("majors_pin_tag"), want_major)
 
 for versions, primary, image, flavor, want_off in OFF_PRIMARY_ROWS:
     label = f"{cell_label(versions, image, flavor)} under primary {primary}"
@@ -226,13 +228,13 @@ for versions, primary, image, flavor, want_off in OFF_PRIMARY_ROWS:
         check(f"{label} off_primary_major", got.get("off_primary_major"), want_off)
 
 # The step refuses rather than defaulting when the primary major never arrived: an
-# empty value reads as off-primary, so every on-demand build would move a twin.
+# empty value reads as off-primary, so every on-demand build would move a majors-only pin.
 with tempfile.TemporaryDirectory() as tmp:
     out = pathlib.Path(tmp) / "github_output"
     out.touch()
     empty = subprocess.run(
         ["bash", "-c", SCRIPT], capture_output=True, text=True,
-        env=dict(os.environ, IMAGE="dood-pnpm-gyp", FLAVOR="",
+        env=dict(os.environ, IMAGE_VARIANT="dood-pnpm-gyp", FLAVOR_SUFFIX="",
                  PRIMARY_NODE_MAJOR="", GITHUB_OUTPUT=str(out), **UBUNTU))
 check("empty PRIMARY_NODE_MAJOR refused", empty.returncode, 1)
 check("empty PRIMARY_NODE_MAJOR names itself", (
@@ -242,7 +244,8 @@ check("empty PRIMARY_NODE_MAJOR names itself", (
 
 # What the primary major is READ from: the ARG default of each node stage, which is
 # what a build passing no `node_version` installs. Without these rows the reader could
-# return nothing and every on-demand build would look off-primary and move a twin.
+# return nothing and every on-demand build would look off-primary and move a majors-only
+# pin.
 def arg_node_major(dockerfile):
     for line in (ROOT / dockerfile).read_text().splitlines():
         if line.startswith("ARG NODE_VERSION="):
@@ -277,26 +280,27 @@ check("ARG-less node/Dockerfile names itself", (
     "::error::node/Dockerfile declares no ARG NODE_VERSION=<version> default,"
     " so the primary node major cannot be read") in blind.stderr, True)
 
-# The twin MOVES, so the primary major's is gated like `:latest`: an on-demand build
-# of an older primary-major minor must not drag that tag back onto it. Off-primary, the
-# gate opens on any event, because no main release will ever write that major's twin
-# again. The `major_tag != ''` half is defensive only — `docker/metadata-action@v6`
-# discards a raw tag whose value is empty (`setVersion` returns early on
-# `val.length == 0`) rather than publishing `<image>:`, so an ungated empty twin would
-# be silently dropped, not a failed push.
+# The majors-only pin MOVES, so the primary major's is gated like `:latest`: an on-demand
+# build of an older primary-major minor must not drag that tag back onto it. Off-primary,
+# the gate opens on any event, because no main release will ever write that major's
+# majors-only pin again. The `majors_pin_tag != ''` half is defensive only —
+# `docker/metadata-action@v6` discards a raw tag whose value is empty (`setVersion`
+# returns early on `val.length == 0`) rather than publishing `<image>:`, so an ungated
+# empty majors-only pin would be silently dropped, not a failed push.
 MOVING_GATE = (
     "github.event_name == 'push' || github.event_name == 'schedule' "
     "|| (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') "
     "|| (github.event_name == 'workflow_call' && inputs.publish_latest)")
-TWIN_GATE = "steps.pin.outputs.off_primary_major == 'true' || " + MOVING_GATE
-check("twin tag line", (
-    "            type=raw,value=${{ steps.pin.outputs.major_tag }},enable=${{ "
-    "steps.pin.outputs.major_tag != '' && (" + TWIN_GATE + ") }}\n") in TP, True)
+MAJORS_PIN_GATE = "steps.pin.outputs.off_primary_major == 'true' || " + MOVING_GATE
+check("majors-only pin tag line", (
+    "            type=raw,value=${{ steps.pin.outputs.majors_pin_tag }},enable=${{ "
+    "steps.pin.outputs.majors_pin_tag != '' && ("
+    + MAJORS_PIN_GATE + ") }}\n") in TP, True)
 check("`:latest` gated the same", (
     "            type=raw,value=latest,enable=${{ " + MOVING_GATE + " }}\n") in TP, True)
 
-# `imagetools create` pushes every tag `meta` wrote, so the twin only ships while
-# nothing filters the list between the two steps.
+# `imagetools create` pushes every tag `meta` wrote, so the majors-only pin only ships
+# while nothing filters the list between the two steps.
 promote = TP[TP.index("      - name: Promote tested digest to consumer tags"):]
 promote = promote[:promote.index("      - name: Write tag fragment")]
 check("promote pushes meta's whole tag list", (

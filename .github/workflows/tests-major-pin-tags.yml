@@ -1,15 +1,15 @@
 name: tests-major-pin-tags
 
-# The rows of what `promote` composes beside the version pin: the majors-only twin a
+# The rows of what `promote` composes beside the version pin: the majors-only pin a
 # consumer can keep repinning to. A minor-pinned string is never written again once a
-# minor moves, where the twin is rewritten by every build that resolves that major — a
+# minor moves, where the majors-only pin is rewritten by every build that resolves that major — a
 # main release for the primary major, an on-demand build for any other one. Nothing but a
-# row catches a cut that drops playwright's minor or the `-sudoer` suffix, a twin moved by
-# an on-demand build of an older PRIMARY-major minor, or a primary major read as empty —
-# which would mark every cell off-primary and move a twin per on-demand run. The twin is
-# not the only moving tag below `:latest` — the OS-only pin of `gha-tools`/`dood`/`dind`
-# moves too, under a wider gate. Runs the `pin` and `primary_node` steps' own scripts and
-# reads `pin`'s `env:` block. No network, no image, seconds.
+# row catches a cut that drops playwright's minor or the `-sudoer` suffix, a majors-only pin moved
+# by an on-demand build of an older PRIMARY-major minor, or a primary major read as empty —
+# which would mark every cell off-primary and move a majors-only pin per on-demand run. The
+# majors-only pin is not the only moving tag below `:latest` — the OS-only pin of
+# `gha-tools`/`dood`/`dind` moves too, under a wider gate. Runs the `pin` and `primary_node` steps'
+# own scripts and reads `pin`'s `env:` block. No network, no image, seconds.
 
 on:
   pull_request:
