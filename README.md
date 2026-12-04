@@ -364,7 +364,9 @@ host store back from its own cache server, so there an absolute path outside is 
 ## Costs the images do not cover
 
 Two knobs a consumer sets itself, both measured on a private consumer repo's e2e jobs on these
-images.
+images. Neither can move image-side: each is a property of the consumer's lockfile and repo
+layout, not of the image — setting the first in the image would silently drop a dependency check
+every consumer gets today, and only the consumer knows where its coverage file is.
 
 ### pnpm reinstalls the workspace inside the first `pnpm <script>` step
 
