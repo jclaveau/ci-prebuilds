@@ -2821,7 +2821,8 @@ jobs:
                 fi
                 tags_json=$(curl -fsSL -D "$headers" -H "Authorization: Bearer ${token}" \
                   "$url") || { rm -f "$headers"; return 1; }
-                printf '%s' "$tags_json" | jq -r '.tags[]? // empty'
+                printf '%s' "$tags_json" | jq -r '.tags[]? // empty' \
+                  || { rm -f "$headers"; return 1; }
                 url=$(tr -d '\r' < "$headers" \
                   | sed -n 's/^[Ll]ink: *<\([^>]*\)>; *rel="next".*/\1/p' \
                   | tail -1)

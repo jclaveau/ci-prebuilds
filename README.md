@@ -193,9 +193,10 @@ Four limits:
   every page of the tags already published for that image, and leaves the tag where it is when a
   newer node minor **or** a newer pnpm minor under the same majors holds it — either on its own:
   asking for node 24.19 once 24.22 has shipped publishes `:ubuntu26.04-node24.19-pnpm12.16-gyp` and
-  nothing else, and so does asking for node 24.25 with pnpm 12.15 while the tag holds pnpm 12.16.
-  Same when that tag list cannot be read, or runs past 20 pages of 1000 tags — the version pin
-  ships, the moving tag stays, and the run says so in a `::warning::`.
+  nothing else, and asking for node 24.25 with pnpm 12.15 while the tag holds pnpm 12.16 publishes
+  only `:ubuntu26.04-node24.25-pnpm12.15-gyp`. Same when that tag list cannot be read, or runs past
+  20 pages of 1000 tags — the version pin ships, the moving tag stays, and the run says so in a
+  `::warning::`.
 
 ## Security
 

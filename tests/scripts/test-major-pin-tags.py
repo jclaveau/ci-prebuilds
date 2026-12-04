@@ -288,6 +288,10 @@ GUARD_ROWS = [
     # Only older minors, so this build is the newest the pin has carried.
     (("ubuntu26.04-node24.19-pnpm12.16-gyp", "ubuntu26.04-node24.22-pnpm12.15-gyp"),
      "true"),
+    # Two minors of the same pin: the guard reads the NEWEST one it holds, 24.25, not
+    # whichever the listing happens to name first.
+    (("ubuntu26.04-node24.19-pnpm12.16-gyp", "ubuntu26.04-node24.25-pnpm12.16-gyp"),
+     "false"),
     # A newer node minor carrying an OLDER pnpm one: the pin holds pnpm 12.17, which this
     # build would take back to 12.16, so it stays where it is.
     (("ubuntu26.04-node24.19-pnpm12.17-gyp",), "false"),
@@ -338,6 +342,9 @@ for arg in "$@"; do
     *ghcr.io/token*) printf '{"token":"stub-token"}'; exit 0;;
     /v2/*) printf 'stub curl: relative URL %s\n' "$arg" >&2; exit 22;;
     *last=LAST*)
+      if [ -n "${STUB_CURL_FAIL_SECOND_PAGE:-}" ]; then
+        exit 22
+      fi
       write_headers "${STUB_TAGS_ENDLESS:-}"
       cat "${STUB_TAGS_JSON_2:-$STUB_TAGS_JSON}"
       exit 0;;
@@ -352,7 +359,8 @@ exit 22
 
 
 def pin_run(versions, image, flavor, primary, published=(), curl_fails=False,
-            published_page2=None, endless=False):
+            published_page2=None, endless=False, first_page_body=None,
+            second_page_body=None, curl_fails_on_second_page=False):
     """Run the step's script on one cell, with `curl` stubbed to answer `published`.
 
     Under `bash -e`, which is the shell GHA runs a `run:` body with (`bash -e {0}`, no
@@ -363,7 +371,8 @@ def pin_run(versions, image, flavor, primary, published=(), curl_fails=False,
         out = pathlib.Path(tmp) / "github_output"
         out.touch()
         tags_json = pathlib.Path(tmp) / "tags.json"
-        tags_json.write_text(json.dumps({"tags": list(published)}))
+        tags_json.write_text(json.dumps({"tags": list(published)})
+                             if first_page_body is None else first_page_body)
         curl = pathlib.Path(tmp) / "curl"
         curl.write_text(STUB_CURL)
         curl.chmod(0o755)
@@ -375,10 +384,13 @@ def pin_run(versions, image, flavor, primary, published=(), curl_fails=False,
                    STUB_TAGS_JSON=str(tags_json), **primary, **versions)
         if curl_fails:
             env["STUB_CURL_FAIL"] = "1"
-        if published_page2 is not None:
+        if published_page2 is not None or second_page_body is not None:
             page2 = pathlib.Path(tmp) / "tags-page-2.json"
-            page2.write_text(json.dumps({"tags": list(published_page2)}))
+            page2.write_text(json.dumps({"tags": list(published_page2 or ())})
+                             if second_page_body is None else second_page_body)
             env["STUB_TAGS_JSON_2"] = str(page2)
+        if curl_fails_on_second_page:
+            env["STUB_CURL_FAIL_SECOND_PAGE"] = "1"
         if endless:
             env["STUB_TAGS_ENDLESS"] = "1"
         run = subprocess.run(["bash", "-e", "-c", SCRIPT], env=env,
@@ -486,6 +498,47 @@ check("older minors on page 2 exit 0",
 check("older minors on page 2 move the pin",
       older_page2 and older_page2.get("moves_majors_pin"), "true")
 check("older minors on page 2 warn about nothing", older_page2_run.stdout, "")
+
+# A page the registry answers 200 with a body `jq` cannot parse — an edge error page, a
+# truncated response — is the unreadable case as much as a failed request is. Deciding on
+# the pages that did parse reads the pin as unpublished and walks it backwards, which is
+# the move paging was added to stop. jq's own parse error is the step log's stderr here,
+# so this row charges the exit status alone.
+bad_body_run, bad_body = pin_run(
+    FROZEN, "dood-pnpm-gyp", "", PRIMARY,
+    published=["ubuntu26.04-node24.19-pnpm12.16-gyp"],
+    second_page_body="<html><body>502 Bad Gateway</body></html>")
+check("an unparseable page exits 0", bad_body_run.returncode, 0)
+check("an unparseable page does not move the pin",
+      bad_body and bad_body.get("moves_majors_pin"), "false")
+check("an unparseable page names the package and the tag", bad_body_run.stdout,
+      "::warning::the published tags of jclaveau/ubuntu-dood-pnpm-gyp could not be read,"
+      " so this build does not move ubuntu26.04-node24-pnpm12-gyp\n")
+
+# A registry token lives minutes and 20 pages is 20 requests, so the listing can fail
+# once paging has started. `published_page2` is what makes page 1 link a second one; the
+# request for it is what fails.
+page2_fails_run, page2_fails = pin_run(
+    FROZEN, "dood-pnpm-gyp", "", PRIMARY,
+    published=["ubuntu26.04-node24.19-pnpm12.16-gyp"],
+    published_page2=[], curl_fails_on_second_page=True)
+check("a failed page 2 exits 0",
+      (page2_fails_run.returncode, page2_fails_run.stderr), (0, ""))
+check("a failed page 2 does not move the pin",
+      page2_fails and page2_fails.get("moves_majors_pin"), "false")
+check("a failed page 2 names the package and the tag", page2_fails_run.stdout,
+      "::warning::the published tags of jclaveau/ubuntu-dood-pnpm-gyp could not be read,"
+      " so this build does not move ubuntu26.04-node24-pnpm12-gyp\n")
+
+# GHCR answers a package that holds no tags `{"tags":null}`, and an empty listing is read,
+# not unreadable: nothing holds the pin, so this build takes it.
+no_tags_run, no_tags = pin_run(FROZEN, "dood-pnpm-gyp", "", PRIMARY,
+                               first_page_body='{"tags":null}')
+check("a null tag list exits 0",
+      (no_tags_run.returncode, no_tags_run.stderr), (0, ""))
+check("a null tag list moves the pin",
+      no_tags and no_tags.get("moves_majors_pin"), "true")
+check("a null tag list warns about nothing", no_tags_run.stdout, "")
 
 # A listing that never ends is the unreadable case: the step stops at its page bound and
 # says so, rather than deciding on the pages it did read.
