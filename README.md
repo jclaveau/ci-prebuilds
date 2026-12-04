@@ -175,7 +175,7 @@ on-demand build of any other major writes that major's. Playwright keeps its min
 `@playwright/test` must equal the shipped browsers ([above](#playwright-version-must-match-exactly))
 — and `-sudoer` lands on it too (`:ubuntu26.04-node24-pnpm12-gyp-sudoer`).
 
-Three limits:
+Four limits:
 
 - `gha-tools`, `dood` and `dind` carry no node in their tag, so they have no majors-only pin: their
   pin is the OS version alone, and it moves — under a wider gate than the majors-only pin, since an

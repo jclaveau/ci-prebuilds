@@ -111,9 +111,9 @@ on:
       # version pin of each promoted cell, aggregated from per-cell artifacts
       # by the `aggregate-tags` job. Used by `on-demand-build.yml` to enumerate
       # the published tags in the success comment instead of just linking to
-      # Docker Hub. The version pin only: `:latest` is gated off on the path that
-      # reads this output, and an off-primary cell's majors-only pin IS published
-      # there but never listed here — the fragment carries `pin.outputs.tag` alone.
+      # Docker Hub. `:latest` is gated off on the path that reads this output, so a
+      # cell contributes its version pin, plus the majors-only pin it moved when it is
+      # off-primary — the two tags that path's success comment has to name.
       tags:
         description: Newline-separated repo:tag list pushed to Docker Hub by this run.
         value: ${{ jobs.aggregate-tags.outputs.tags }}
@@ -2783,6 +2783,11 @@ jobs:
               MAJORS_PIN_TAG="${MAJORS_PIN_TAG}-sudoer"
             fi
           fi
+          # Whether this build WRITES the majors-only pin, which is what `meta` and the tag
+          # fragment both need: off-primary is the first half of it, and a build that is
+          # off-primary still leaves the tag alone when it would move it backwards or
+          # cannot tell. Kept apart from the detection above so neither reads as the other.
+          MOVES_MAJORS_PIN="$OFF_PRIMARY_MAJOR"
           # An off-primary build may only move its majors-only pin FORWARD: a request for an
           # older minor of the same majors (node 24.19 while the tag holds node 24.22) would
           # otherwise drag the tag a consumer repins to back onto an older build, which is
@@ -2808,11 +2813,11 @@ jobs:
             if ! PUBLISHED=$(published_tags); then
               echo "::warning::the published tags of ${PACKAGE} could not be read, so this" \
                 "build does not move ${MAJORS_PIN_TAG}"
-              OFF_PRIMARY_MAJOR=false
+              MOVES_MAJORS_PIN=false
             elif [ "$(printf '%s' "$PUBLISHED" | grep -c '')" -ge 1000 ]; then
               echo "::warning::${PACKAGE} lists 1000 or more tags, so the newest minors of" \
                 "${MAJORS_PIN_TAG} may be off the page read, and this build does not move it"
-              OFF_PRIMARY_MAJOR=false
+              MOVES_MAJORS_PIN=false
             else
               OURS="${NODE#node}"
               case "$TAG" in
@@ -2838,7 +2843,7 @@ jobs:
                 && [ "$(printf '%s\n%s\n' "$NEWEST" "$OURS" | sort -V | tail -1)" != "$OURS" ]; then
                 echo "::notice::${MAJORS_PIN_TAG} holds the node/pnpm minors ${NEWEST}, newer" \
                   "than this build's ${OURS}, so it stays on them"
-                OFF_PRIMARY_MAJOR=false
+                MOVES_MAJORS_PIN=false
               fi
             fi
           fi
@@ -2847,7 +2852,7 @@ jobs:
           {
             echo "tag=${TAG}"
             echo "majors_pin_tag=${MAJORS_PIN_TAG}"
-            echo "off_primary_major=${OFF_PRIMARY_MAJOR}"
+            echo "moves_majors_pin=${MOVES_MAJORS_PIN}"
           } >> "$GITHUB_OUTPUT"
       - id: meta
         uses: docker/metadata-action@v6
@@ -2875,7 +2880,7 @@ jobs:
             # the ones `:latest` carries nor the ones the gated majors-only pin carries. Only
             # on-demand builds of those majors write it, and `pin` lets them move it forward
             # only: a request for an older minor than the tag already holds leaves it alone.
-            type=raw,value=${{ steps.pin.outputs.majors_pin_tag }},enable=${{ steps.pin.outputs.majors_pin_tag != '' && (steps.pin.outputs.off_primary_major == 'true' || github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_call' && inputs.publish_latest)) }}
+            type=raw,value=${{ steps.pin.outputs.majors_pin_tag }},enable=${{ steps.pin.outputs.majors_pin_tag != '' && (steps.pin.outputs.moves_majors_pin == 'true' || github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_call' && inputs.publish_latest)) }}
             type=sha,prefix={{branch}}-
             type=ref,event=branch
             type=semver,pattern={{version}}
@@ -2917,13 +2922,13 @@ jobs:
           IMAGE: jclaveau/${{ matrix.os }}-${{ matrix.image }}${{ matrix.flavor }}
           TAG: ${{ steps.pin.outputs.tag }}
           MAJORS_PIN_TAG: ${{ steps.pin.outputs.majors_pin_tag }}
-          OFF_PRIMARY_MAJOR: ${{ steps.pin.outputs.off_primary_major }}
+          MOVES_MAJORS_PIN: ${{ steps.pin.outputs.moves_majors_pin }}
           FRAGMENT: /tmp/tag/tag-${{ matrix.os }}-${{ matrix.image }}${{ matrix.flavor || '-hardened' }}.txt
         run: |
           mkdir -p /tmp/tag
           {
             echo "${IMAGE}:${TAG}"
-            if [ "$OFF_PRIMARY_MAJOR" = true ]; then
+            if [ "$MOVES_MAJORS_PIN" = true ]; then
               echo "${IMAGE}:${MAJORS_PIN_TAG}"
             fi
           } > "$FRAGMENT"

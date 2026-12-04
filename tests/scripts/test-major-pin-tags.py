@@ -242,10 +242,11 @@ ROWS = [
      "ubuntu24.04-node26.14-pnpm12.18-gyp", "ubuntu24.04-node26-pnpm12-gyp"),
 ]
 
-# Whether the cell publishes its majors-only pin outside the moving gate, per (versions,
-# the primary resolutions at that time, image, flavor, off_primary_major). True when a
+# Whether the cell writes its majors-only pin outside the moving gate, per (versions,
+# the primary resolutions at that time, image, flavor, moves_majors_pin). True when a
 # segment the TAG carries is not the primary one, so no main release will ever write that
-# majors-only pin and only on-demand builds of those majors move the tag.
+# majors-only pin and only on-demand builds of those majors move the tag. These rows
+# publish nothing yet, so off-primary and moving coincide; GUARD_ROWS split them.
 OFF_PRIMARY_ROWS = [
     (UBUNTU, PRIMARY, "dood-pnpm-gyp", "", "false"),
     (ALPINE, ALPINE_PRIMARY, "dind-playwright-gyp", "-sudoer", "false"),
@@ -272,7 +273,7 @@ OFF_PRIMARY_ROWS = [
 ]
 
 # An off-primary build moves its majors-only pin FORWARD only, so what it may do depends
-# on the tags the package already holds: (published tags, off_primary_major). The cell is
+# on the tags the package already holds: (published tags, moves_majors_pin). The cell is
 # FROZEN `dood-pnpm-gyp`, whose majors-only pin is `ubuntu26.04-node24-pnpm12-gyp` and
 # whose own minors are node 24.22 / pnpm 12.16.
 GUARD_ROWS = [
@@ -318,7 +319,12 @@ exit 22
 
 
 def pin_run(versions, image, flavor, primary, published=(), curl_fails=False):
-    """Run the step's script on one cell, with `curl` stubbed to answer `published`."""
+    """Run the step's script on one cell, with `curl` stubbed to answer `published`.
+
+    Under `bash -e`, which is the shell GHA runs a `run:` body with (`bash -e {0}`, no
+    `shell:` key anywhere in the workflow): a command that fails mid-script aborts the
+    step there, and a row that read the outputs of a plain `bash -c` run would pass on a
+    script CI never finishes."""
     with tempfile.TemporaryDirectory() as tmp:
         out = pathlib.Path(tmp) / "github_output"
         out.touch()
@@ -335,7 +341,7 @@ def pin_run(versions, image, flavor, primary, published=(), curl_fails=False):
                    STUB_TAGS_JSON=str(tags_json), **primary, **versions)
         if curl_fails:
             env["STUB_CURL_FAIL"] = "1"
-        run = subprocess.run(["bash", "-c", SCRIPT], env=env,
+        run = subprocess.run(["bash", "-e", "-c", SCRIPT], env=env,
                              capture_output=True, text=True)
         written = None if run.returncode else github_output(out, "pin")
     return run, written
@@ -368,28 +374,28 @@ for versions, image, flavor, want_tag, want_major in ROWS:
         check(f"{label} tag", got.get("tag"), want_tag)
         check(f"{label} majors_pin_tag", got.get("majors_pin_tag"), want_major)
 
-for versions, primary, image, flavor, want_off_primary in OFF_PRIMARY_ROWS:
+for versions, primary, image, flavor, want_moves_pin in OFF_PRIMARY_ROWS:
     label = (f"{cell_label(versions, image, flavor)} under primary"
              f" {primary['PRIMARY_OS']} {primary['PRIMARY_NODE_MAJOR']}"
              f" {primary['PRIMARY_PNPM_MAJOR']}")
     got = pin_outputs(versions, image, flavor, primary, label, 1)
     if got is not None:
-        check(f"{label} off_primary_major", got.get("off_primary_major"),
-              want_off_primary)
+        check(f"{label} moves_majors_pin", got.get("moves_majors_pin"),
+              want_moves_pin)
 
-for published, want_off_primary in GUARD_ROWS:
+for published, want_moves_pin in GUARD_ROWS:
     label = f"node24.22/pnpm12.16 against {published or '()'}"
     got = pin_outputs(FROZEN, "dood-pnpm-gyp", "", PRIMARY, label, 1, published)
     if got is not None:
-        check(f"{label} off_primary_major", got.get("off_primary_major"),
-              want_off_primary)
+        check(f"{label} moves_majors_pin", got.get("moves_majors_pin"),
+              want_moves_pin)
 
-for published, want_off_primary in SUDOER_GUARD_ROWS:
+for published, want_moves_pin in SUDOER_GUARD_ROWS:
     label = f"node24.22/pnpm12.16 -sudoer against {published}"
     got = pin_outputs(FROZEN, "dind-pnpm-gyp", "-sudoer", PRIMARY, label, 1, published)
     if got is not None:
-        check(f"{label} off_primary_major", got.get("off_primary_major"),
-              want_off_primary)
+        check(f"{label} moves_majors_pin", got.get("moves_majors_pin"),
+              want_moves_pin)
 
 # A build that cannot read the published tags cannot tell a forward move from a backward
 # one, so it keeps its version pin and says why it left the moving tag alone.
@@ -397,7 +403,7 @@ unread_run, unread = pin_run(FROZEN, "dood-pnpm-gyp", "", PRIMARY, curl_fails=Tr
 check("unreadable tag listing exits 0",
       (unread_run.returncode, unread_run.stderr), (0, ""))
 check("unreadable tag listing does not move the pin",
-      unread and unread.get("off_primary_major"), "false")
+      unread and unread.get("moves_majors_pin"), "false")
 check("unreadable tag listing names the package and the tag", unread_run.stdout,
       "::warning::the published tags of jclaveau/ubuntu-dood-pnpm-gyp could not be read,"
       " so this build does not move ubuntu26.04-node24-pnpm12-gyp\n")
@@ -410,7 +416,7 @@ full_page_run, full_page = pin_run(
 check("full tag page exits 0",
       (full_page_run.returncode, full_page_run.stderr), (0, ""))
 check("full tag page does not move the pin",
-      full_page and full_page.get("off_primary_major"), "false")
+      full_page and full_page.get("moves_majors_pin"), "false")
 check("full tag page names the page bound", full_page_run.stdout,
       "::warning::jclaveau/ubuntu-dood-pnpm-gyp lists 1000 or more tags, so the newest"
       " minors of ubuntu26.04-node24-pnpm12-gyp may be off the page read, and this build"
@@ -448,7 +454,7 @@ with tempfile.TemporaryDirectory() as tmp:
     out = pathlib.Path(tmp) / "github_output"
     out.touch()
     primary_versions_run = subprocess.run(
-        ["bash", "-c", PRIMARY_SCRIPT], cwd=ROOT, capture_output=True, text=True,
+        ["bash", "-e", "-c", PRIMARY_SCRIPT], cwd=ROOT, capture_output=True, text=True,
         env=dict(os.environ, GITHUB_OUTPUT=str(out)))
     check("primary_versions step exits 0",
           (primary_versions_run.returncode, primary_versions_run.stderr.strip()), (0, ""))
@@ -482,7 +488,7 @@ for argless, (declaration, what) in ARGLESS.items():
             path.parent.mkdir(exist_ok=True)
             path.write_text("" if dockerfile == argless else text)
         argless_run = subprocess.run(
-            ["bash", "-c", PRIMARY_SCRIPT], cwd=tmp, capture_output=True, text=True,
+            ["bash", "-e", "-c", PRIMARY_SCRIPT], cwd=tmp, capture_output=True, text=True,
             env=dict(os.environ, GITHUB_OUTPUT="/dev/null"))
     check(f"ARG-less {argless} refused", argless_run.returncode, 1)
     check(f"ARG-less {argless} names itself", argless_run.stderr,
@@ -500,7 +506,7 @@ MOVING_GATE = (
     "github.event_name == 'push' || github.event_name == 'schedule' "
     "|| (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') "
     "|| (github.event_name == 'workflow_call' && inputs.publish_latest)")
-MAJORS_PIN_GATE = "steps.pin.outputs.off_primary_major == 'true' || " + MOVING_GATE
+MAJORS_PIN_GATE = "steps.pin.outputs.moves_majors_pin == 'true' || " + MOVING_GATE
 check("majors-only pin tag line", (
     "            type=raw,value=${{ steps.pin.outputs.majors_pin_tag }},enable=${{ "
     "steps.pin.outputs.majors_pin_tag != '' && ("
@@ -529,7 +535,7 @@ for name, expression in (
          "jclaveau/${{ matrix.os }}-${{ matrix.image }}${{ matrix.flavor }}"),
         ("TAG", "${{ steps.pin.outputs.tag }}"),
         ("MAJORS_PIN_TAG", "${{ steps.pin.outputs.majors_pin_tag }}"),
-        ("OFF_PRIMARY_MAJOR", "${{ steps.pin.outputs.off_primary_major }}"),
+        ("MOVES_MAJORS_PIN", "${{ steps.pin.outputs.moves_majors_pin }}"),
         ("FRAGMENT",
          "/tmp/tag/tag-${{ matrix.os }}-${{ matrix.image }}"
          "${{ matrix.flavor || '-hardened' }}.txt")):
@@ -548,16 +554,16 @@ FRAGMENT_ROWS = [
     # write whatever the gate says.
     ("ubuntu26.04", "", "false", "jclaveau/ubuntu-gha-tools:ubuntu26.04\n"),
 ]
-for tag, majors_pin_tag, off_primary_major, want_fragment in FRAGMENT_ROWS:
+for tag, majors_pin_tag, moves_majors_pin, want_fragment in FRAGMENT_ROWS:
     image = "jclaveau/ubuntu-gha-tools" if majors_pin_tag == "" \
         else "jclaveau/ubuntu-dood-pnpm-gyp"
     with tempfile.TemporaryDirectory() as tmp:
         fragment = pathlib.Path(tmp) / "tag-ubuntu-dood-pnpm-gyp-hardened.txt"
         fragment_run = subprocess.run(
-            ["bash", "-c", FRAGMENT_SCRIPT], capture_output=True, text=True,
+            ["bash", "-e", "-c", FRAGMENT_SCRIPT], capture_output=True, text=True,
             env=dict(os.environ, IMAGE=image, TAG=tag, MAJORS_PIN_TAG=majors_pin_tag,
-                     OFF_PRIMARY_MAJOR=off_primary_major, FRAGMENT=str(fragment)))
-        label = f"fragment of {tag} off-primary {off_primary_major}"
+                     MOVES_MAJORS_PIN=moves_majors_pin, FRAGMENT=str(fragment)))
+        label = f"fragment of {tag} moving {moves_majors_pin}"
         check(f"{label} exits 0",
               (fragment_run.returncode, fragment_run.stderr), (0, ""))
         check(label, fragment.read_text() if fragment.exists() else None, want_fragment)
