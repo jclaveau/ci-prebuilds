@@ -147,9 +147,9 @@ groupadd` failed (…): every docker call in this job will read "permission deni
 and returns, so what fails is the first step that touches docker. That build predates both the
 floor and the narrow `groupadd`/`usermod` sudo grant the runtime join needs, which `dood` has
 carried under its own `sudoers.d` name — surviving the hardened flavor's strip — only since
-2026-11-21. Take `-sudoer`, or move to `:latest`, or ask for an on-demand build of the major you
-are on: that build pushes the majors-only pin below, and the majors-only pin then carries this fix
-and every later one for that major.
+2026-11-21. Take `-sudoer`, or move to `:latest`, or, when your major is no longer the primary
+one, ask for an on-demand build of it: that build pushes the majors-only pin below, which then
+carries this fix, and every later on-demand build of that major moves it on.
 
 Read a tag's real age before trusting it as the carrier of a fix, or as an arm of a measurement:
 
@@ -160,8 +160,8 @@ docker buildx imagetools inspect ghcr.io/jclaveau/ubuntu-dood-pnpm-gyp:latest \
 
 #### The majors-only pin, when you must hold a major
 
-Each version-pinned tag whose image carries node is pushed with a majors-only pin on the same
-digest, node and pnpm cut to their major:
+A main release pushes each version-pinned tag whose image carries node with a majors-only pin
+on the same digest, node and pnpm cut to their major:
 
 | pinned, frozen at its build | majors-only pin, moves with that major |
 | --- | --- |
@@ -181,7 +181,7 @@ Three limits:
   pin is the OS version alone, and it moves — under a wider gate than the majors-only pin, since an
   on-demand build rewrites it too.
 - A majors-only pin stops moving the day its major stops being built, exactly like a pin. It buys
-  the fixes published while that major is on the matrix, not forever.
+  the fixes published while that major is still built, not forever.
 - **The majors-only pin of a major that is no longer primary is written only by an on-demand build
   of that major.** A main release resolves the primary versions, so it writes the primary major's
   majors-only pin alone. Ask for your own major on the issue-driven on-demand path: that build
