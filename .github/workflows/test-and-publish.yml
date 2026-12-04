@@ -2661,8 +2661,10 @@ jobs:
           NODE: ${{ matrix.os == 'alpine' && needs.versions.outputs.alpine_node || needs.versions.outputs.node }}
           PNPM: ${{ matrix.os == 'alpine' && needs.versions.outputs.alpine_pnpm || needs.versions.outputs.pnpm }}
           PW: ${{ matrix.os == 'alpine' && needs.versions.outputs.alpine_pw || needs.versions.outputs.pw }}
+          IMAGE: ${{ matrix.image }}
+          FLAVOR: ${{ matrix.flavor }}
         run: |
-          case "${{ matrix.image }}" in
+          case "$IMAGE" in
             gha-tools|dood|dind)                     TAG="${OS}";;
             dood-node|dind-node)                     TAG="${OS}-${NODE}";;
             dood-pnpm|dind-pnpm)                     TAG="${OS}-${NODE}-${PNPM}";;
@@ -2670,14 +2672,30 @@ jobs:
             dood-playwright|dind-playwright)         TAG="${OS}-${NODE}-${PNPM}-${PW}";;
             dood-playwright-gyp|dind-playwright-gyp) TAG="${OS}-${NODE}-${PNPM}-${PW}-gyp";;
           esac
+          # The majors-only twin of the pin, on the same digest. A minor-pinned string
+          # is never written again once `versions` resolves a newer minor, so it keeps
+          # that day's build for good; this is the tag a consumer who must stay on node
+          # 24 can keep repinning to. Playwright keeps its minor: the checkout's
+          # `@playwright/test` has to equal the browsers the image ships.
+          # Images with no node in their tag (gha-tools, dood, dind) have no twin: the
+          # substitutions leave the tag unchanged, which is how they are detected.
+          MAJOR_TAG="${TAG/$NODE/${NODE%%.*}}"
+          MAJOR_TAG="${MAJOR_TAG/$PNPM/${PNPM%%.*}}"
+          if [ "$MAJOR_TAG" = "$TAG" ]; then
+            MAJOR_TAG=""
+          fi
           # The hardened flavor (= consumer default) keeps the original tag.
           # The sudoer flavor gains a `-sudoer` tag suffix so an on-demand request
           # for it produces a self-describing pin (image namespace `-sudoer` alone
           # is easy to miss in pipelines that pin by `:tag`).
-          if [ "${{ matrix.flavor }}" = "-sudoer" ]; then
+          if [ "$FLAVOR" = "-sudoer" ]; then
             TAG="${TAG}-sudoer"
+            if [ -n "$MAJOR_TAG" ]; then
+              MAJOR_TAG="${MAJOR_TAG}-sudoer"
+            fi
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "major_tag=${MAJOR_TAG}" >> "$GITHUB_OUTPUT"
       - id: meta
         uses: docker/metadata-action@v6
         with:
@@ -2696,6 +2714,10 @@ jobs:
             # for the workflow_call path.
             type=raw,value=latest,enable=${{ github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_call' && inputs.publish_latest) }}
             type=raw,value=${{ steps.pin.outputs.tag }},enable=${{ github.event_name != 'pull_request' }}
+            # The majors-only twin moves, so it is gated like `:latest` and not like
+            # the pin: an on-demand build of an off-primary version pin would otherwise
+            # drag `<os>-node24-pnpm12-gyp` back onto an older minor of that same major.
+            type=raw,value=${{ steps.pin.outputs.major_tag }},enable=${{ steps.pin.outputs.major_tag != '' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_call' && inputs.publish_latest)) }}
             type=sha,prefix={{branch}}-
             type=ref,event=branch
             type=semver,pattern={{version}}

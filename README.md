@@ -137,7 +137,7 @@ What that costs: the `docker` layer joins a group per docker gid a hosted runner
 `ubuntu-dood-pnpm-gyp:ubuntu26.04-node24.22-pnpm12.16-gyp`, last published on 2026-11-05, still
 fails on a gid-`111` host with `docker.sock has gid 111, which this image bakes no group for, and
 sudo -n groupadd failed` — `prepare`'s runtime join needs `sudo`, which the default flavor drops.
-Repin, or take `-sudoer` until you can.
+Repin to the majors-only twin below, or take `-sudoer` until you can.
 
 Read a tag's real age before trusting it as the carrier of a fix, or as an arm of a measurement:
 
@@ -145,6 +145,29 @@ Read a tag's real age before trusting it as the carrier of a fix, or as an arm o
 docker buildx imagetools inspect ghcr.io/jclaveau/ubuntu-dood-pnpm-gyp:latest \
   --format '{{index .Image.Config.Labels "org.opencontainers.image.created"}} {{index .Image.Config.Labels "org.opencontainers.image.revision"}}'
 ```
+
+#### The majors-only twin, when you must hold a major
+
+Every version-pinned tag is pushed with a twin on the same digest, with node and pnpm cut to their
+major:
+
+| pinned, frozen at its build | twin, moves with that major |
+| --- | --- |
+| `:ubuntu26.04-node24.22-pnpm12.16-gyp` | `:ubuntu26.04-node24-pnpm12-gyp` |
+| `:alpine3.24-node24.18-pnpm12.11-pw1.62` | `:alpine3.24-node24-pnpm12-pw1.62` |
+
+Pin the twin when your repo cannot follow `:latest` across a node major but still wants the fixes:
+it is rewritten on every release that resolves that major, where the minor-pinned string is written
+once and never again. Playwright keeps its minor — `@playwright/test` must equal the shipped
+browsers ([above](#playwright-version-must-match-exactly)) — and `-sudoer` lands on the twin too
+(`:ubuntu26.04-node24-pnpm12-gyp-sudoer`).
+
+Two limits:
+
+- `gha-tools`, `dood` and `dind` carry no node in their tag, so they have no twin: their pin is the
+  OS version alone, and it moves.
+- A twin stops moving the day its major stops being built, exactly like a pin. It buys the fixes
+  published while that major is on the matrix, not forever.
 
 ## Security
 

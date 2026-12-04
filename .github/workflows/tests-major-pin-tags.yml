@@ -1,0 +1,30 @@
+name: tests-major-pin-tags
+
+# The 11 rows of what `promote` composes beside the version pin: the majors-only twin
+# a consumer can keep repinning to once the minors move. A minor-pinned string is never
+# written again after that day, so the twin is the only moving tag below `:latest`, and
+# nothing but a row catches a cut that drops playwright's minor or the `-sudoer` suffix.
+# Runs the `pin` step's own script. No network, no image, seconds.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/test-and-publish.yml'
+      - 'tests/scripts/test-major-pin-tags.py'
+      - '.github/workflows/tests-major-pin-tags.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/test-and-publish.yml'
+      - 'tests/scripts/test-major-pin-tags.py'
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: major pin tags unit test
+        run: python3 -I tests/scripts/test-major-pin-tags.py
