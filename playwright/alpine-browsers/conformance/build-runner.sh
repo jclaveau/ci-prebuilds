@@ -42,7 +42,7 @@ NPM_RETRY="--fetch-retries=5 --fetch-retry-mintimeout=10000 --fetch-retry-maxtim
 # (libavcodec.so.63) passed FF 153's dlopen list (.so.62 max) and "should play
 # video" hung at play(). Renovate bumps this line with OS_VERSION, in the same
 # "Alpine base image" PR. The chromium-fetch stages stay on 3.22 on purpose.
-RUNNER_ALPINE=3.24
+RUNNER_ALPINE=3.25
 
 # The tests' node is bound to PW_VERSION: the exact version the official image
 # of that release runs, so the runner and the Ubuntu control leg serve and drive

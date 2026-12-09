@@ -6,7 +6,7 @@
 # builds/pulls via GHCR, so CI still does zero Docker Hub pulls.
 # Renovate keeps the default pinned; the workflow_call path overrides OS_VERSION for on-demand
 # requests targeting a different Alpine (e.g. 3.20). Default = current consumer pin.
-ARG OS_VERSION=3.24
+ARG OS_VERSION=3.25
 
 # GNU coreutils as one binary per program, the way Debian/Ubuntu ship it, swapped in over Alpine's
 # `coreutils` package (#350). Alpine builds it as ONE multicall /bin/coreutils with every library any
