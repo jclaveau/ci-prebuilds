@@ -236,15 +236,17 @@ cold read (the Planner's e2e jobs, 6.260 → 3.442 s a job).
     steps:
       # First, before any `uses:`: a JS action is what pays the cold read. A no-op while the
       # image's own major is the one the runner resolves, which is the normal case.
-      - run: '! command -v ci-prebuilds >/dev/null || ci-prebuilds fasten-js-actions'
+      - run: '! command -v fasten-js-actions >/dev/null || ci-prebuilds fasten-js-actions'
       - uses: actions/checkout@v7
 ```
 
 `ci-prebuilds fasten-js-actions` rather than the bare binary, so the line says where the tool
 comes from (see [One entry point](#one-entry-point)); the flat name stays on PATH
-either way. `! command -v … ||` because an image that is not one of these does not carry it,
-and a warm is never worth failing a job over. The negated guard, rather than `|| true`: a job
-on another image stays silent, while a tool that is there and breaks still fails the step.
+either way. The guard names `fasten-js-actions`, not `ci-prebuilds`: ubuntu ships the dispatcher
+without the tool, and the dispatcher refuses a tool it does not carry with exit 2, so a guard on
+the dispatcher would red every ubuntu job. A warm is never worth failing a job over. The
+negated guard, rather than `|| true`: a job on another image stays silent, while a tool that
+is there and breaks still fails the step.
 
 ```console
 $ fasten-js-actions            # on an image whose major the runner resolves
