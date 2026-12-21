@@ -1,7 +1,7 @@
 # CI + registry metrics
 
-- runs: **7994** (2025-10-17 -> 2026-12-14)
-- jobs: **300522**, **7480** runner-hours total
+- runs: **8020** (2025-10-17 -> 2026-12-21)
+- jobs: **301781**, **7510** runner-hours total
 - tagged image versions priced: **5051**, deduped GHCR footprint **905.4 GB** (sum of per-image pull sizes: 5222.8 GB)
 - agent requests: **9626**, **$2,760** API-equivalent (subscription work — not money spent)
 - artifacts on record: **101836**, **18.0 GB**, **15554** already expired
@@ -41,7 +41,8 @@
 | 2026-11-23 | 68.0 | Test and Publish | 0.0 GB | 905.4 GB |
 | 2026-11-30 | 118.3 | Test and Publish | 0.0 GB | 905.4 GB |
 | 2026-12-07 | 50.4 | Test and Publish | 0.0 GB | 905.4 GB |
-| 2026-12-14 | 6.0 | Benchmark Playwright | 0.0 GB | 905.4 GB |
+| 2026-12-14 | 36.2 | Benchmark Playwright | 0.0 GB | 905.4 GB |
+| 2026-12-21 | 0.0 | Benchmark Playwright | 0.0 GB | 905.4 GB |
 
 ## What this would cost as a private repo
 
@@ -57,8 +58,8 @@ Standard runners are free on public repos, so today this is all $0. Privately it
 | 2026-09 | 159,065 | $954 | $0 | 0.00 |
 | 2026-10 | 69,434 | $417 | $0 | 0.00 |
 | 2026-11 | 51,533 | $309 | $0 | 0.00 |
-| 2026-12 | 12,951 | $78 | $0 | 0.00 |
-| **total** | **562,224** | **$3,373** | **$2,760** | **5.22** |
+| 2026-12 | 15,302 | $92 | $0 | 0.00 |
+| **total** | **564,575** | **$3,387** | **$2,760** | **5.22** |
 
 Artifact storage: **18.8 GB-months** = **$5** at $0.25/GB/month.
 
@@ -66,10 +67,10 @@ Net of each plan's included minutes, per month averaged over the 9 month(s) on r
 
 | plan | included | billed over | $/month |
 |---|---:|---:|---:|
-| Free | 2,000 | 60,469 | $363 |
-| Pro | 3,000 | 59,469 | $357 |
-| Team | 3,000 | 59,469 | $357 |
-| Enterprise | 50,000 | 12,469 | $75 |
+| Free | 2,000 | 60,731 | $364 |
+| Pro | 3,000 | 59,731 | $358 |
+| Team | 3,000 | 59,731 | $358 |
+| Enterprise | 50,000 | 12,731 | $76 |
 
 Registry exposure if the exemption ends: **905 GB** at $0.25/GB/month = **$226/month**, which would roughly double the bill. GitHub commits to one month's notice, so it is a watch item rather than a plan.
 
@@ -115,7 +116,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench act-alpine-dind-gyp/all | 2026-11-23 | - | 128 |
 | bench act-alpine-dind-gyp/all | 2026-11-30 | - | 126 |
 | bench act-alpine-dind-gyp/all | 2026-12-07 | - | 128 |
-| bench act-alpine-dind-gyp/all | 2026-12-14 | - | 124 |
+| bench act-alpine-dind-gyp/all | 2026-12-14 | - | 128 |
 | bench act-alpine-dind-gyp/chromium | 2026-05-25 | - | 21 |
 | bench act-alpine-dind-gyp/chromium | 2026-07-27 | - | 36 |
 | bench act-alpine-dind-gyp/chromium | 2026-08-03 | - | 34 |
@@ -137,7 +138,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench act-alpine-dind-gyp/chromium | 2026-11-23 | - | 49 |
 | bench act-alpine-dind-gyp/chromium | 2026-11-30 | - | 49 |
 | bench act-alpine-dind-gyp/chromium | 2026-12-07 | - | 50 |
-| bench act-alpine-dind-gyp/chromium | 2026-12-14 | - | 49 |
+| bench act-alpine-dind-gyp/chromium | 2026-12-14 | - | 53 |
 | bench act-alpine-dind/all | 2026-07-27 | - | 43 |
 | bench act-alpine-dind/all | 2026-08-03 | - | 41 |
 | bench act-alpine-dind/all | 2026-08-10 | - | 42 |
@@ -158,7 +159,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench act-alpine-dind/all | 2026-11-23 | - | 127 |
 | bench act-alpine-dind/all | 2026-11-30 | - | 122 |
 | bench act-alpine-dind/all | 2026-12-07 | - | 122 |
-| bench act-alpine-dind/all | 2026-12-14 | - | 117 |
+| bench act-alpine-dind/all | 2026-12-14 | - | 128 |
 | bench act-alpine-dind/chromium | 2026-05-25 | - | 19 |
 | bench act-alpine-dind/chromium | 2026-07-27 | - | 33 |
 | bench act-alpine-dind/chromium | 2026-08-03 | - | 30 |
@@ -201,7 +202,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench act-alpine-dood-gyp/all | 2026-11-23 | - | 128 |
 | bench act-alpine-dood-gyp/all | 2026-11-30 | - | 125 |
 | bench act-alpine-dood-gyp/all | 2026-12-07 | - | 127 |
-| bench act-alpine-dood-gyp/all | 2026-12-14 | - | 119 |
+| bench act-alpine-dood-gyp/all | 2026-12-14 | - | 126 |
 | bench act-alpine-dood-gyp/chromium | 2026-05-25 | - | 21 |
 | bench act-alpine-dood-gyp/chromium | 2026-07-27 | - | 35 |
 | bench act-alpine-dood-gyp/chromium | 2026-08-03 | - | 34 |
@@ -266,7 +267,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench act-alpine-dood/chromium | 2026-11-23 | - | 46 |
 | bench act-alpine-dood/chromium | 2026-11-30 | - | 47 |
 | bench act-alpine-dood/chromium | 2026-12-07 | - | 47 |
-| bench act-alpine-dood/chromium | 2026-12-14 | - | 52 |
+| bench act-alpine-dood/chromium | 2026-12-14 | - | 48 |
 | bench act-baseline/all | 2026-05-25 | - | 72 |
 | bench act-baseline/chromium | 2026-05-25 | - | 46 |
 | bench act-official-gyp/all | 2026-05-25 | - | 58 |
@@ -290,7 +291,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench act-official-gyp/all | 2026-11-23 | - | 168 |
 | bench act-official-gyp/all | 2026-11-30 | - | 160 |
 | bench act-official-gyp/all | 2026-12-07 | - | 171 |
-| bench act-official-gyp/all | 2026-12-14 | - | 154 |
+| bench act-official-gyp/all | 2026-12-14 | - | 160 |
 | bench act-official-gyp/chromium | 2026-05-25 | - | 51 |
 | bench act-official-gyp/chromium | 2026-07-27 | - | 54 |
 | bench act-official-gyp/chromium | 2026-08-03 | - | 49 |
@@ -312,7 +313,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench act-official-gyp/chromium | 2026-11-23 | - | 80 |
 | bench act-official-gyp/chromium | 2026-11-30 | - | 75 |
 | bench act-official-gyp/chromium | 2026-12-07 | - | 79 |
-| bench act-official-gyp/chromium | 2026-12-14 | - | 79 |
+| bench act-official-gyp/chromium | 2026-12-14 | - | 80 |
 | bench act-official/all | 2026-05-25 | - | 39 |
 | bench act-official/all | 2026-07-27 | - | 52 |
 | bench act-official/all | 2026-08-03 | - | 47 |
@@ -334,7 +335,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench act-official/all | 2026-11-23 | - | 158 |
 | bench act-official/all | 2026-11-30 | - | 153 |
 | bench act-official/all | 2026-12-07 | - | 154 |
-| bench act-official/all | 2026-12-14 | - | 158 |
+| bench act-official/all | 2026-12-14 | - | 146 |
 | bench act-official/chromium | 2026-05-25 | - | 31 |
 | bench act-official/chromium | 2026-07-27 | - | 45 |
 | bench act-official/chromium | 2026-08-03 | - | 41 |
@@ -356,7 +357,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench act-official/chromium | 2026-11-23 | - | 67 |
 | bench act-official/chromium | 2026-11-30 | - | 63 |
 | bench act-official/chromium | 2026-12-07 | - | 66 |
-| bench act-official/chromium | 2026-12-14 | - | 67 |
+| bench act-official/chromium | 2026-12-14 | - | 65 |
 | bench act-ours-alpine/chromium | 2026-05-25 | - | 21 |
 | bench act-ours-ubuntu/all | 2026-05-25 | - | 43 |
 | bench act-ours-ubuntu/chromium | 2026-05-25 | - | 34 |
@@ -381,7 +382,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench act-ubuntu-dind-gyp/all | 2026-11-23 | - | 136 |
 | bench act-ubuntu-dind-gyp/all | 2026-11-30 | - | 148 |
 | bench act-ubuntu-dind-gyp/all | 2026-12-07 | - | 136 |
-| bench act-ubuntu-dind-gyp/all | 2026-12-14 | - | 142 |
+| bench act-ubuntu-dind-gyp/all | 2026-12-14 | - | 143 |
 | bench act-ubuntu-dind-gyp/chromium | 2026-05-25 | - | 35 |
 | bench act-ubuntu-dind-gyp/chromium | 2026-07-27 | - | 38 |
 | bench act-ubuntu-dind-gyp/chromium | 2026-08-03 | - | 36 |
@@ -403,7 +404,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench act-ubuntu-dind-gyp/chromium | 2026-11-23 | - | 54 |
 | bench act-ubuntu-dind-gyp/chromium | 2026-11-30 | - | 55 |
 | bench act-ubuntu-dind-gyp/chromium | 2026-12-07 | - | 55 |
-| bench act-ubuntu-dind-gyp/chromium | 2026-12-14 | - | 63 |
+| bench act-ubuntu-dind-gyp/chromium | 2026-12-14 | - | 56 |
 | bench act-ubuntu-dind/all | 2026-05-25 | - | 40 |
 | bench act-ubuntu-dind/all | 2026-07-27 | - | 41 |
 | bench act-ubuntu-dind/all | 2026-08-03 | - | 42 |
@@ -447,7 +448,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench act-ubuntu-dind/chromium | 2026-11-23 | - | 53 |
 | bench act-ubuntu-dind/chromium | 2026-11-30 | - | 55 |
 | bench act-ubuntu-dind/chromium | 2026-12-07 | - | 56 |
-| bench act-ubuntu-dind/chromium | 2026-12-14 | - | 56 |
+| bench act-ubuntu-dind/chromium | 2026-12-14 | - | 54 |
 | bench act-ubuntu-dood-gyp/all | 2026-05-25 | - | 43 |
 | bench act-ubuntu-dood-gyp/all | 2026-07-27 | - | 45 |
 | bench act-ubuntu-dood-gyp/all | 2026-08-03 | - | 43 |
@@ -469,7 +470,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench act-ubuntu-dood-gyp/all | 2026-11-23 | - | 140 |
 | bench act-ubuntu-dood-gyp/all | 2026-11-30 | - | 146 |
 | bench act-ubuntu-dood-gyp/all | 2026-12-07 | - | 144 |
-| bench act-ubuntu-dood-gyp/all | 2026-12-14 | - | 148 |
+| bench act-ubuntu-dood-gyp/all | 2026-12-14 | - | 145 |
 | bench act-ubuntu-dood-gyp/chromium | 2026-05-25 | - | 35 |
 | bench act-ubuntu-dood-gyp/chromium | 2026-07-27 | - | 37 |
 | bench act-ubuntu-dood-gyp/chromium | 2026-08-03 | - | 36 |
@@ -491,7 +492,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench act-ubuntu-dood-gyp/chromium | 2026-11-23 | - | 53 |
 | bench act-ubuntu-dood-gyp/chromium | 2026-11-30 | - | 54 |
 | bench act-ubuntu-dood-gyp/chromium | 2026-12-07 | - | 56 |
-| bench act-ubuntu-dood-gyp/chromium | 2026-12-14 | - | 59 |
+| bench act-ubuntu-dood-gyp/chromium | 2026-12-14 | - | 54 |
 | bench act-ubuntu-dood/all | 2026-05-25 | - | 40 |
 | bench act-ubuntu-dood/all | 2026-07-27 | - | 42 |
 | bench act-ubuntu-dood/all | 2026-08-03 | - | 41 |
@@ -513,7 +514,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench act-ubuntu-dood/all | 2026-11-23 | - | 144 |
 | bench act-ubuntu-dood/all | 2026-11-30 | - | 140 |
 | bench act-ubuntu-dood/all | 2026-12-07 | - | 136 |
-| bench act-ubuntu-dood/all | 2026-12-14 | - | 146 |
+| bench act-ubuntu-dood/all | 2026-12-14 | - | 139 |
 | bench act-ubuntu-dood/chromium | 2026-05-25 | - | 32 |
 | bench act-ubuntu-dood/chromium | 2026-07-27 | - | 34 |
 | bench act-ubuntu-dood/chromium | 2026-08-03 | - | 33 |
@@ -556,7 +557,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench alpine-dind-gyp/all | 2026-11-23 | 30 | 4 |
 | bench alpine-dind-gyp/all | 2026-11-30 | 36 | 4 |
 | bench alpine-dind-gyp/all | 2026-12-07 | 36 | 6 |
-| bench alpine-dind-gyp/all | 2026-12-14 | 25 | 5 |
+| bench alpine-dind-gyp/all | 2026-12-14 | 31 | 4 |
 | bench alpine-dind-gyp/chromium | 2026-05-25 | 20 | 3 |
 | bench alpine-dind-gyp/chromium | 2026-07-27 | 32 | 4 |
 | bench alpine-dind-gyp/chromium | 2026-08-03 | 31 | 5 |
@@ -578,7 +579,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench alpine-dind-gyp/chromium | 2026-11-23 | 30 | 2 |
 | bench alpine-dind-gyp/chromium | 2026-11-30 | 26 | 1 |
 | bench alpine-dind-gyp/chromium | 2026-12-07 | 29 | 2 |
-| bench alpine-dind-gyp/chromium | 2026-12-14 | 29 | 1 |
+| bench alpine-dind-gyp/chromium | 2026-12-14 | 28 | 1 |
 | bench alpine-dind/all | 2026-07-27 | 33 | 14 |
 | bench alpine-dind/all | 2026-08-03 | 28 | 14 |
 | bench alpine-dind/all | 2026-08-10 | 28 | 16 |
@@ -664,7 +665,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench alpine-dood-gyp/chromium | 2026-11-23 | 51 | 2 |
 | bench alpine-dood-gyp/chromium | 2026-11-30 | 43 | 2 |
 | bench alpine-dood-gyp/chromium | 2026-12-07 | 42 | 1 |
-| bench alpine-dood-gyp/chromium | 2026-12-14 | 32 | 1 |
+| bench alpine-dood-gyp/chromium | 2026-12-14 | 29 | 1 |
 | bench alpine-dood/all | 2026-07-27 | 34 | 15 |
 | bench alpine-dood/all | 2026-08-03 | 29 | 15 |
 | bench alpine-dood/all | 2026-08-10 | 28 | 15 |
@@ -685,7 +686,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench alpine-dood/all | 2026-11-23 | 28 | 4 |
 | bench alpine-dood/all | 2026-11-30 | 29 | 4 |
 | bench alpine-dood/all | 2026-12-07 | 42 | 4 |
-| bench alpine-dood/all | 2026-12-14 | 27 | 5 |
+| bench alpine-dood/all | 2026-12-14 | 29 | 4 |
 | bench alpine-dood/chromium | 2026-05-25 | 18 | 3 |
 | bench alpine-dood/chromium | 2026-07-27 | 31 | 4 |
 | bench alpine-dood/chromium | 2026-08-03 | 35 | 4 |
@@ -707,7 +708,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench alpine-dood/chromium | 2026-11-23 | 26 | 2 |
 | bench alpine-dood/chromium | 2026-11-30 | 24 | 1 |
 | bench alpine-dood/chromium | 2026-12-07 | 28 | 2 |
-| bench alpine-dood/chromium | 2026-12-14 | 52 | 2 |
+| bench alpine-dood/chromium | 2026-12-14 | 28 | 2 |
 | bench baseline-gyp/all | 2026-05-25 | 46 | 15 |
 | bench baseline-gyp/all | 2026-07-27 | 58 | 13 |
 | bench baseline-gyp/all | 2026-08-03 | 64 | 10 |
@@ -729,7 +730,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench baseline-gyp/all | 2026-11-23 | 54 | 10 |
 | bench baseline-gyp/all | 2026-11-30 | 53 | 9 |
 | bench baseline-gyp/all | 2026-12-07 | 52 | 9 |
-| bench baseline-gyp/all | 2026-12-14 | 67 | 8 |
+| bench baseline-gyp/all | 2026-12-14 | 64 | 11 |
 | bench baseline-gyp/chromium | 2026-05-25 | 26 | 3 |
 | bench baseline-gyp/chromium | 2026-07-27 | 29 | 3 |
 | bench baseline-gyp/chromium | 2026-08-03 | 25 | 3 |
@@ -751,7 +752,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench baseline-gyp/chromium | 2026-11-23 | 25 | 2 |
 | bench baseline-gyp/chromium | 2026-11-30 | 34 | 2 |
 | bench baseline-gyp/chromium | 2026-12-07 | 34 | 2 |
-| bench baseline-gyp/chromium | 2026-12-14 | 63 | 4 |
+| bench baseline-gyp/chromium | 2026-12-14 | 36 | 3 |
 | bench baseline/all | 2026-05-25 | 50 | 15 |
 | bench baseline/all | 2026-07-27 | 50 | 15 |
 | bench baseline/all | 2026-08-03 | 53 | 15 |
@@ -773,7 +774,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench baseline/all | 2026-11-23 | 56 | 9 |
 | bench baseline/all | 2026-11-30 | 52 | 9 |
 | bench baseline/all | 2026-12-07 | 60 | 10 |
-| bench baseline/all | 2026-12-14 | 58 | 8 |
+| bench baseline/all | 2026-12-14 | 57 | 8 |
 | bench baseline/chromium | 2026-05-25 | 26 | 3 |
 | bench baseline/chromium | 2026-07-27 | 28 | 3 |
 | bench baseline/chromium | 2026-08-03 | 24 | 3 |
@@ -795,7 +796,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench baseline/chromium | 2026-11-23 | 44 | 2 |
 | bench baseline/chromium | 2026-11-30 | 46 | 2 |
 | bench baseline/chromium | 2026-12-07 | 48 | 2 |
-| bench baseline/chromium | 2026-12-14 | 59 | 2 |
+| bench baseline/chromium | 2026-12-14 | 54 | 3 |
 | bench official-gyp/all | 2026-05-25 | 48 | 10 |
 | bench official-gyp/all | 2026-07-27 | 62 | 10 |
 | bench official-gyp/all | 2026-08-03 | 46 | 11 |
@@ -817,7 +818,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench official-gyp/all | 2026-11-23 | 62 | 6 |
 | bench official-gyp/all | 2026-11-30 | 72 | 6 |
 | bench official-gyp/all | 2026-12-07 | 106 | 6 |
-| bench official-gyp/all | 2026-12-14 | 72 | 5 |
+| bench official-gyp/all | 2026-12-14 | 82 | 5 |
 | bench official-gyp/chromium | 2026-05-25 | 44 | 3 |
 | bench official-gyp/chromium | 2026-07-27 | 57 | 2 |
 | bench official-gyp/chromium | 2026-08-03 | 54 | 3 |
@@ -839,7 +840,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench official-gyp/chromium | 2026-11-23 | 54 | 2 |
 | bench official-gyp/chromium | 2026-11-30 | 70 | 2 |
 | bench official-gyp/chromium | 2026-12-07 | 55 | 2 |
-| bench official-gyp/chromium | 2026-12-14 | 74 | 3 |
+| bench official-gyp/chromium | 2026-12-14 | 56 | 2 |
 | bench official/all | 2026-05-25 | 30 | 10 |
 | bench official/all | 2026-07-27 | 54 | 9 |
 | bench official/all | 2026-08-03 | 38 | 10 |
@@ -861,6 +862,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench official/all | 2026-11-23 | 50 | 6 |
 | bench official/all | 2026-11-30 | 42 | 7 |
 | bench official/all | 2026-12-07 | 74 | 6 |
+| bench official/all | 2026-12-14 | 54 | 5 |
 | bench official/chromium | 2026-05-25 | 30 | 3 |
 | bench official/chromium | 2026-07-27 | 50 | 3 |
 | bench official/chromium | 2026-08-03 | 39 | 3 |
@@ -882,7 +884,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench official/chromium | 2026-11-23 | 45 | 2 |
 | bench official/chromium | 2026-11-30 | 45 | 2 |
 | bench official/chromium | 2026-12-07 | 75 | 3 |
-| bench official/chromium | 2026-12-14 | 71 | 2 |
+| bench official/chromium | 2026-12-14 | 66 | 2 |
 | bench ours-alpine/chromium | 2026-05-25 | 20 | 3 |
 | bench ours-ubuntu/all | 2026-05-25 | 34 | 10 |
 | bench ours-ubuntu/chromium | 2026-05-25 | 34 | 2 |
@@ -909,7 +911,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench ubuntu-dind-gyp/all | 2026-11-23 | 38 | 6 |
 | bench ubuntu-dind-gyp/all | 2026-11-30 | 35 | 5 |
 | bench ubuntu-dind-gyp/all | 2026-12-07 | 51 | 6 |
-| bench ubuntu-dind-gyp/all | 2026-12-14 | 55 | 6 |
+| bench ubuntu-dind-gyp/all | 2026-12-14 | 35 | 5 |
 | bench ubuntu-dind-gyp/chromium | 2026-05-25 | 34 | 2 |
 | bench ubuntu-dind-gyp/chromium | 2026-07-27 | 37 | 3 |
 | bench ubuntu-dind-gyp/chromium | 2026-08-03 | 35 | 2 |
@@ -931,7 +933,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench ubuntu-dind-gyp/chromium | 2026-11-23 | 36 | 1 |
 | bench ubuntu-dind-gyp/chromium | 2026-11-30 | 40 | 2 |
 | bench ubuntu-dind-gyp/chromium | 2026-12-07 | 43 | 2 |
-| bench ubuntu-dind-gyp/chromium | 2026-12-14 | 64 | 1 |
+| bench ubuntu-dind-gyp/chromium | 2026-12-14 | 44 | 1 |
 | bench ubuntu-dind/all | 2026-05-25 | 32 | 10 |
 | bench ubuntu-dind/all | 2026-07-27 | 45 | 8 |
 | bench ubuntu-dind/all | 2026-08-03 | 39 | 11 |
@@ -953,7 +955,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench ubuntu-dind/all | 2026-11-23 | 47 | 5 |
 | bench ubuntu-dind/all | 2026-11-30 | 35 | 5 |
 | bench ubuntu-dind/all | 2026-12-07 | 50 | 4 |
-| bench ubuntu-dind/all | 2026-12-14 | 67 | 5 |
+| bench ubuntu-dind/all | 2026-12-14 | 39 | 5 |
 | bench ubuntu-dind/chromium | 2026-05-25 | 32 | 2 |
 | bench ubuntu-dind/chromium | 2026-07-27 | 35 | 3 |
 | bench ubuntu-dind/chromium | 2026-08-03 | 33 | 3 |
@@ -975,7 +977,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench ubuntu-dind/chromium | 2026-11-23 | 58 | 1 |
 | bench ubuntu-dind/chromium | 2026-11-30 | 33 | 2 |
 | bench ubuntu-dind/chromium | 2026-12-07 | 44 | 2 |
-| bench ubuntu-dind/chromium | 2026-12-14 | 63 | 1 |
+| bench ubuntu-dind/chromium | 2026-12-14 | 40 | 2 |
 | bench ubuntu-dood-gyp/all | 2026-05-25 | 34 | 10 |
 | bench ubuntu-dood-gyp/all | 2026-07-27 | 40 | 10 |
 | bench ubuntu-dood-gyp/all | 2026-08-03 | 32 | 10 |
@@ -997,7 +999,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench ubuntu-dood-gyp/all | 2026-11-23 | 34 | 6 |
 | bench ubuntu-dood-gyp/all | 2026-11-30 | 34 | 5 |
 | bench ubuntu-dood-gyp/all | 2026-12-07 | 33 | 6 |
-| bench ubuntu-dood-gyp/all | 2026-12-14 | 29 | 7 |
+| bench ubuntu-dood-gyp/all | 2026-12-14 | 35 | 7 |
 | bench ubuntu-dood-gyp/chromium | 2026-05-25 | 34 | 2 |
 | bench ubuntu-dood-gyp/chromium | 2026-07-27 | 38 | 3 |
 | bench ubuntu-dood-gyp/chromium | 2026-08-03 | 46 | 2 |
@@ -1019,7 +1021,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench ubuntu-dood-gyp/chromium | 2026-11-23 | 40 | 2 |
 | bench ubuntu-dood-gyp/chromium | 2026-11-30 | 62 | 1 |
 | bench ubuntu-dood-gyp/chromium | 2026-12-07 | 55 | 2 |
-| bench ubuntu-dood-gyp/chromium | 2026-12-14 | 31 | 2 |
+| bench ubuntu-dood-gyp/chromium | 2026-12-14 | 59 | 2 |
 | bench ubuntu-dood/all | 2026-05-25 | 32 | 10 |
 | bench ubuntu-dood/all | 2026-07-27 | 36 | 10 |
 | bench ubuntu-dood/all | 2026-08-03 | 32 | 10 |
@@ -1041,7 +1043,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench ubuntu-dood/all | 2026-11-23 | 44 | 6 |
 | bench ubuntu-dood/all | 2026-11-30 | 32 | 5 |
 | bench ubuntu-dood/all | 2026-12-07 | 45 | 5 |
-| bench ubuntu-dood/all | 2026-12-14 | 31 | 4 |
+| bench ubuntu-dood/all | 2026-12-14 | 32 | 5 |
 | bench ubuntu-dood/chromium | 2026-05-25 | 32 | 2 |
 | bench ubuntu-dood/chromium | 2026-07-27 | 36 | 3 |
 | bench ubuntu-dood/chromium | 2026-08-03 | 35 | 3 |
@@ -1063,7 +1065,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | bench ubuntu-dood/chromium | 2026-11-23 | 34 | 2 |
 | bench ubuntu-dood/chromium | 2026-11-30 | 34 | 1 |
 | bench ubuntu-dood/chromium | 2026-12-07 | 34 | 2 |
-| bench ubuntu-dood/chromium | 2026-12-14 | 26 | 2 |
+| bench ubuntu-dood/chromium | 2026-12-14 | 28 | 2 |
 | conformance chromium-headless-shell | 2026-06-22 | 15 | 100 |
 | conformance chromium-headless-shell | 2026-06-29 | 16 | 81 |
 | conformance chromium-headless-shell | 2026-07-06 | 23 | 81 |
@@ -1118,6 +1120,7 @@ Unpriced runner labels (not in the rate table): `('ubuntu-24.04',)` x1445, `('ub
 | conformance ubuntu-chromium | 2026-11-23 | 25 | 114 |
 | conformance ubuntu-chromium | 2026-11-30 | 25 | 110 |
 | conformance ubuntu-chromium | 2026-12-07 | 25 | 112 |
+| conformance ubuntu-chromium | 2026-12-14 | 22 | 110 |
 | conformance ubuntu-firefox | 2026-07-06 | 2 | 167 |
 | conformance ubuntu-firefox | 2026-07-13 | 2 | 161 |
 | conformance ubuntu-firefox | 2026-07-20 | 2 | 163 |
