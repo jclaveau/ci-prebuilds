@@ -89,9 +89,11 @@ Image names follow `<os>-<mode>[-<layer>][-sudoer]`. Pick one of each axis:
 
 
 ### Tags
-Every combination is published with a `:latest` tag plus a version-pinned tag
-`<os><version>[-node<x.y>][-pnpm<x.y>][-pw<x.y>][-gyp][-sudoer]`. The versions move with every
-release, so the table shows the shape, not a promise. Examples as of 2026-10-12:
+Every combination is published with a `:latest` tag, a version-pinned tag
+`<os><version>[-node<x.y>][-pnpm<x.y>][-pw<x.y>][-gyp][-sudoer]`, and — for the images whose tag
+carries node — the [majors-only pin](#the-majors-only-pin-when-you-must-hold-a-major), that tag
+with node and pnpm cut to `<x>`. The versions move with every release, so the table shows the
+shape, not a promise. Examples as of 2026-10-12:
 
 | Image | Version-pinned tag example |
 | --- | --- |
@@ -123,8 +125,78 @@ with the Node, pnpm and Playwright versions you need:
   revisions, so pin to the current `pw` minor on Alpine if you need all three browsers.
 
 > `ghcr.io/jclaveau/…:sha-<commit>`, `:edge` and `:buildcache` tags also exist but are **build
-> intermediates** — the consumer contract is `:latest` and the version-pinned tags above, on either
-> registry.
+> intermediates** — the consumer contract is `:latest`, the version-pinned tags above and the
+> majors-only pin below, on either registry.
+
+#### A version-pinned tag stops moving once its minors do
+
+`promote` composes the pinned tag from the minors the release resolved, so when one of them moves,
+the old tag string is never written again: it keeps the build it had that day, and no later fix
+reaches it. `:latest` moves, and so do the majors-only pin and the OS-only pin below.
+
+What that costs: the `docker` layer joins a group per docker gid a hosted runner ships, and gid
+`111` was added to that floor on 2026-11-21. A job pinning
+`ubuntu-dood-pnpm-gyp:ubuntu26.04-node24.22-pnpm12.16-gyp`, last published on 2026-11-05, still
+breaks on a gid-`111` host. `prepare` warns
+
+```
+::warning::/var/run/docker.sock has gid 111, which this image bakes no group for, and `sudo -n
+groupadd` failed (…): every docker call in this job will read "permission denied"
+```
+
+and returns, so what fails is the first step that touches docker. That build predates both the
+floor and the narrow `groupadd`/`usermod` sudo grant the runtime join needs, which `dood` has
+carried under its own `sudoers.d` name — surviving the hardened flavor's strip — only since
+2026-11-21. Take `-sudoer`, or move to `:latest`, or, when your major is no longer the primary
+one, ask for an on-demand build of it: that build pushes the majors-only pin below, which then
+carries this fix, and every later on-demand build of that major moves it on.
+
+Read a tag's real age before trusting it as the carrier of a fix, or as an arm of a measurement:
+
+```sh
+docker buildx imagetools inspect ghcr.io/jclaveau/ubuntu-dood-pnpm-gyp:latest \
+  --format '{{index .Image.Config.Labels "org.opencontainers.image.created"}} {{index .Image.Config.Labels "org.opencontainers.image.revision"}}'
+```
+
+#### The majors-only pin, when you must hold a major
+
+A main release pushes each version-pinned tag whose image carries node with a majors-only pin
+on the same digest, node and pnpm cut to their major:
+
+| pinned, frozen at its build | majors-only pin, moves with that major |
+| --- | --- |
+| `:ubuntu26.04-node24.22-pnpm12.16-gyp` | `:ubuntu26.04-node24-pnpm12-gyp` |
+| `:alpine3.24-node24.18-pnpm12.11-pw1.62` | `:alpine3.24-node24-pnpm12-pw1.62` |
+
+Use the majors-only pin when your repo cannot follow `:latest` across a node major but still wants
+the fixes: it is rewritten by every build that resolves that major, where the minor-pinned string is
+written once and never again. A main release writes the primary major's majors-only pin; an
+on-demand build of any other major writes that major's. Playwright keeps its minor —
+`@playwright/test` must equal the shipped browsers ([above](#playwright-version-must-match-exactly))
+— and `-sudoer` lands on it too (`:ubuntu26.04-node24-pnpm12-gyp-sudoer`).
+
+Four limits:
+
+- `gha-tools`, `dood` and `dind` carry no node in their tag, so they have no majors-only pin: their
+  pin is the OS version alone, and it moves — under a wider gate than the majors-only pin, since an
+  on-demand build rewrites it too.
+- A majors-only pin stops moving the day its major stops being built, exactly like a pin. It buys
+  the fixes published while that major is still built, not forever.
+- **A majors-only pin whose node major, pnpm major or OS version is not the primary one is written
+  only by an on-demand build carrying it.** A main release resolves the primary versions, so it
+  writes the primary majors-only pin alone. Ask for yours on the issue-driven on-demand path: that
+  build pushes the minor pin and `<os>-node24-pnpm12-gyp` on the same digest, and names both in its
+  "Build complete. Published:" comment. Every later on-demand build of those majors moves it on.
+  Until one has run, that majors-only pin does not exist yet. The primary one stays on `:latest`'s
+  gate, so an on-demand build of an older primary minor cannot drag it backwards.
+- **An on-demand build moves a majors-only pin forward only.** Before writing it, the build reads
+  every page of the tags already published for that image, and leaves the tag where it is when a
+  newer node minor **or** a newer pnpm minor under the same majors holds it — either on its own:
+  asking for node 24.19 once 24.22 has shipped publishes `:ubuntu26.04-node24.19-pnpm12.16-gyp` and
+  nothing else, and asking for node 24.25 with pnpm 12.15 while the tag holds pnpm 12.16 publishes
+  only `:ubuntu26.04-node24.25-pnpm12.15-gyp`. Same when that tag list cannot be read, or runs past
+  20 pages of 1000 tags — the version pin ships, the moving tag stays, and the run says so in a
+  `::warning::`.
 
 ## Security
 
@@ -300,6 +372,46 @@ variable, which the action then validates instead of replacing. It has to stay u
 workspace; the one exception is a run under `act`, which sets `ACT` and serves a bound
 host store back from its own cache server, so there an absolute path outside is kept.
 
+## Costs the images do not cover
+
+Two knobs a consumer sets itself, both measured on a private consumer repo's e2e jobs on these
+images. Neither can move image-side: each is a property of the consumer's lockfile and repo
+layout, not of the image — setting the first in the image would silently drop a dependency check
+every consumer gets today, and only the consumer knows where its coverage file is.
+
+### pnpm reinstalls the workspace inside the first `pnpm <script>` step
+
+pnpm 12 verifies the store before running a script, and installs the workspace when it disagrees
+— so a job with an explicit `pnpm install --frozen-lockfile` step pays the install twice, the
+second time inside whatever script step comes first. Turn the verification off and keep the
+install an explicit step:
+
+```yaml
+    env:
+      pnpm_config_verify_deps_before_run: false
+```
+
+With that, plus the install and the store-cache restore moved ahead of the step that boots the
+compose stack, install + stack went from 135.6 to 91.7 s a shard (1.48x).
+
+### codecov-action downloads its own CLI, and scans for coverage it will not find
+
+`codecov/codecov-action@v5` fetches a CLI build for the container's libc, then searches the
+workspace and runs its gcov and python plugins before uploading. Naming the file and dropping the
+plugins drop that phase, which costs 3.3 s on alpine and 2.05 s on ubuntu:
+
+```yaml
+      - uses: codecov/codecov-action@v5
+        with:
+          files: ./coverage/lcov.info
+          disable_search: true
+          plugins: noop
+```
+
+What is left is the CLI's own local phase, where the musl build is still 1.81x the glibc one
+(5.94 vs 3.28 s) on the same runner class — the image's node does not run it, so no image change
+reaches it ([#350](https://github.com/jclaveau/ci-prebuilds/issues/350#issuecomment-7386005908)).
+
 ## The image's node and pnpm against the checkout's pins
 
 The image bakes node and pnpm, so the version a job runs is the image tag's, not the one the
@@ -343,6 +455,23 @@ consequences worth knowing: the actions run on the **image's** node whatever maj
 (GitHub already forces node20 actions onto node24 on its own runners), and each job container
 gets **one anonymous volume** on `$RUNNER_EXTERNALS_NODE_DIR`. See
 [node/README.md](node/README.md#alpine-the-runners-node-for-the-first-js-action).
+
+The shadow only covers the node major the image carries. When the runner resolves a newer one
+(`/__e/node26_alpine` against an image shadowing `node24_alpine`), that cold read is back, and the
+first step of the job hands it to the page cache instead:
+
+```yaml
+    steps:
+      # First, before any `uses:`: a JS action is what pays the cold read. A no-op while the
+      # image's own major is the one the runner resolves.
+      - run: '! command -v fasten-js-actions >/dev/null || ci-prebuilds fasten-js-actions'
+      - uses: actions/checkout@v7
+```
+
+The guard names `fasten-js-actions` and not `ci-prebuilds`: ubuntu images ship the dispatcher
+without that tool, and the dispatcher refuses a tool it does not carry with exit 2. Why the guard
+is negated rather than `|| true`, and what it costs on each image:
+[node/README.md](node/README.md#warming-the-runners-node-when-it-outruns-the-image).
 
 
 ## Roadmap

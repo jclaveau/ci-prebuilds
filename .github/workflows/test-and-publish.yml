@@ -107,11 +107,13 @@ on:
       only_flavor:     { type: string,  default: '' }   # 'hardened' | 'sudoer' (CSV) | '' (both)
       publish_latest:  { type: boolean, default: true }
     outputs:
-      # Newline-separated `jclaveau/<os>-<image><flavor>:<pin>` strings —
-      # every consumer tag actually pushed by `promote`, aggregated from
-      # per-cell artifacts by the `aggregate-tags` job. Used by
-      # `on-demand-build.yml` to enumerate the published tags in the
-      # success comment instead of just linking to Docker Hub.
+      # Newline-separated `jclaveau/<os>-<image><flavor>:<pin>` strings — the
+      # version pin of each promoted cell, aggregated from per-cell artifacts
+      # by the `aggregate-tags` job. Used by `on-demand-build.yml` to enumerate
+      # the published tags in the success comment instead of just linking to
+      # Docker Hub. `:latest` is gated off on the path that reads this output, so a
+      # cell contributes its version pin, plus the majors-only pin it moved when it is
+      # off-primary — the two tags that path's success comment has to name.
       tags:
         description: Newline-separated repo:tag list pushed to Docker Hub by this run.
         value: ${{ jobs.aggregate-tags.outputs.tags }}
@@ -182,6 +184,16 @@ jobs:
       # pnpm_gyp, playwright} → bool. Each test job gates on the relevant
       # key via fromJSON(); skipped tests don't block the `promote` gate.
       test_filters: ${{ steps.matrices.outputs.test_filters }}
+      # What a build that passes no `node_version` / `pnpm_version` / `os_version`
+      # resolves, per OS arm. `promote` compares the built segments to these: a build
+      # whose tag carries ANOTHER node major, pnpm major or OS version is off-primary,
+      # so it may move its own majors-only pin while the primary one's stays on the
+      # moving gate. pnpm has a single stage for both arms, so it has a single output.
+      primary_node_major:        ${{ steps.primary_versions.outputs.primary_node_major }}
+      alpine_primary_node_major: ${{ steps.primary_versions.outputs.alpine_primary_node_major }}
+      primary_pnpm_major:        ${{ steps.primary_versions.outputs.primary_pnpm_major }}
+      primary_os:                ${{ steps.primary_versions.outputs.primary_os }}
+      alpine_primary_os:         ${{ steps.primary_versions.outputs.alpine_primary_os }}
     steps:
       # for debug only
       - run: sudo cat /etc/passwd
@@ -211,6 +223,47 @@ jobs:
       # used later
       - id: extract_docker_group_id
         run: 'echo "docker_group_id=$(getent group docker | cut -d: -f3)" >> "$GITHUB_OUTPUT"'
+
+      # The primary node major, pnpm major and OS version, read from the ARG default of
+      # the stage that installs each: that default is exactly what a build passing no
+      # `node_version` / `pnpm_version` / `os_version` installs. An empty read would mark
+      # every cell off-primary, so every on-demand build would move a majors-only pin; a
+      # missing default therefore stops the run instead of defaulting.
+      - id: primary_versions
+        run: |
+          set -euo pipefail
+          # `$2` is the ARG name, `$3` the tag prefix, `$4` what the refusal calls it, and
+          # `$5` `major` to cut the default at its first dot (node, pnpm) or `full` to keep
+          # it whole (the OS version is the whole `26.04` in `ubuntu26.04`).
+          read_arg_default() {
+            version=$(sed -n "s/^ARG $2=\([0-9][0-9.]*\)$/\1/p" "$1" | head -1)
+            if [ -z "$version" ]; then
+              echo "::error::$1 declares no ARG $2=<version> default, so the" \
+                "primary $4 cannot be read" >&2
+              exit 1
+            fi
+            if [ "$5" = major ]; then
+              version="${version%%.*}"
+            fi
+            printf '%s%s' "$3" "$version"
+          }
+          # `var=$(f)` propagates f's exit code under `set -e`; `echo "x=$(f)"` would not.
+          primary_node=$(read_arg_default node/Dockerfile NODE_VERSION node 'node major' major)
+          alpine_primary_node=$(read_arg_default node/Dockerfile.alpine NODE_VERSION node \
+            'node major' major)
+          primary_pnpm=$(read_arg_default pnpm/Dockerfile PNPM_VERSION pnpm 'pnpm major' major)
+          primary_os=$(read_arg_default ubuntu-gha-tools/Dockerfile OS_VERSION ubuntu \
+            'OS version' full)
+          alpine_primary_os=$(read_arg_default alpine-gha-tools/Dockerfile OS_VERSION alpine \
+            'OS version' full)
+          # One redirect for the five: shellcheck refuses individual ones past two (SC2129).
+          {
+            echo "primary_node_major=${primary_node}"
+            echo "alpine_primary_node_major=${alpine_primary_node}"
+            echo "primary_pnpm_major=${primary_pnpm}"
+            echo "primary_os=${primary_os}"
+            echo "alpine_primary_os=${alpine_primary_os}"
+          } >> "$GITHUB_OUTPUT"
 
       # Build the JSON arrays the downstream matrices consume.
       - id: matrices
@@ -2661,8 +2714,16 @@ jobs:
           NODE: ${{ matrix.os == 'alpine' && needs.versions.outputs.alpine_node || needs.versions.outputs.node }}
           PNPM: ${{ matrix.os == 'alpine' && needs.versions.outputs.alpine_pnpm || needs.versions.outputs.pnpm }}
           PW: ${{ matrix.os == 'alpine' && needs.versions.outputs.alpine_pw || needs.versions.outputs.pw }}
+          IMAGE_VARIANT: ${{ matrix.image }}
+          FLAVOR_SUFFIX: ${{ matrix.flavor }}
+          PRIMARY_NODE_MAJOR: ${{ matrix.os == 'alpine' && needs.github-context.outputs.alpine_primary_node_major || needs.github-context.outputs.primary_node_major }}
+          PRIMARY_PNPM_MAJOR: ${{ needs.github-context.outputs.primary_pnpm_major }}
+          PRIMARY_OS: ${{ matrix.os == 'alpine' && needs.github-context.outputs.alpine_primary_os || needs.github-context.outputs.primary_os }}
+          PACKAGE: jclaveau/${{ matrix.os }}-${{ matrix.image }}${{ matrix.flavor }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          case "${{ matrix.image }}" in
+          case "$IMAGE_VARIANT" in
             gha-tools|dood|dind)                     TAG="${OS}";;
             dood-node|dind-node)                     TAG="${OS}-${NODE}";;
             dood-pnpm|dind-pnpm)                     TAG="${OS}-${NODE}-${PNPM}";;
@@ -2670,14 +2731,176 @@ jobs:
             dood-playwright|dind-playwright)         TAG="${OS}-${NODE}-${PNPM}-${PW}";;
             dood-playwright-gyp|dind-playwright-gyp) TAG="${OS}-${NODE}-${PNPM}-${PW}-gyp";;
           esac
+          # The majors-only pin, derived from the pin, on the same digest. A minor-pinned string
+          # is never written again once `versions` resolves a newer minor, so it keeps
+          # that day's build for good; this is the tag a consumer who must stay on node
+          # 24 can keep repinning to. Playwright keeps its minor: the checkout's
+          # `@playwright/test` has to equal the browsers the image ships.
+          # Images with no node in their tag (gha-tools, dood, dind) have no majors-only pin: the
+          # substitutions leave the tag unchanged, which is how they are detected.
+          MAJORS_PIN_TAG="${TAG/$NODE/${NODE%%.*}}"
+          MAJORS_PIN_TAG="${MAJORS_PIN_TAG/$PNPM/${PNPM%%.*}}"
+          if [ "$MAJORS_PIN_TAG" = "$TAG" ]; then
+            MAJORS_PIN_TAG=""
+          fi
+          # Whether this build may move its majors-only pin outside the moving gate. A tag
+          # segment that is NOT the primary resolution — another node major, another pnpm
+          # major, another OS version — is reached only through the issue-driven on-demand
+          # path, and no main release will ever write that majors-only pin, so that build
+          # publishes it. A build of the primary resolution does not: an on-demand build of
+          # an older primary minor would drag `<os>-node26-pnpm12-gyp` back onto it.
+          require_primary() {
+            [ -n "$1" ] && return 0
+            echo "::error::the primary $2 is empty, so promote cannot tell an" \
+              "off-primary build from a primary one" >&2
+            exit 1
+          }
+          require_primary "$PRIMARY_NODE_MAJOR" "node major"
+          require_primary "$PRIMARY_PNPM_MAJOR" "pnpm major"
+          require_primary "$PRIMARY_OS" "OS version"
+          OFF_PRIMARY_MAJOR=false
+          if [ -n "$MAJORS_PIN_TAG" ]; then
+            if [ "${NODE%%.*}" != "$PRIMARY_NODE_MAJOR" ] || [ "$OS" != "$PRIMARY_OS" ]; then
+              OFF_PRIMARY_MAJOR=true
+            fi
+            # Only a segment the tag CARRIES counts: `dood-node` holds no pnpm, so an
+            # off-primary pnpm major there would write the very string a main release writes.
+            case "$TAG" in
+              *"$PNPM"*)
+                if [ "${PNPM%%.*}" != "$PRIMARY_PNPM_MAJOR" ]; then
+                  OFF_PRIMARY_MAJOR=true
+                fi
+                ;;
+            esac
+          fi
           # The hardened flavor (= consumer default) keeps the original tag.
           # The sudoer flavor gains a `-sudoer` tag suffix so an on-demand request
           # for it produces a self-describing pin (image namespace `-sudoer` alone
           # is easy to miss in pipelines that pin by `:tag`).
-          if [ "${{ matrix.flavor }}" = "-sudoer" ]; then
+          if [ "$FLAVOR_SUFFIX" = "-sudoer" ]; then
             TAG="${TAG}-sudoer"
+            if [ -n "$MAJORS_PIN_TAG" ]; then
+              MAJORS_PIN_TAG="${MAJORS_PIN_TAG}-sudoer"
+            fi
           fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          # Whether this build WRITES the majors-only pin, which is what `meta` and the tag
+          # fragment both need: off-primary is the first half of it, and a build that is
+          # off-primary still leaves the tag alone when it would move it backwards or
+          # cannot tell. Kept apart from the detection above so neither reads as the other.
+          MOVES_MAJORS_PIN="$OFF_PRIMARY_MAJOR"
+          # An off-primary build may only move its majors-only pin FORWARD: a request for an
+          # older minor of the same majors (node 24.19 while the tag holds node 24.22) would
+          # otherwise drag the tag a consumer repins to back onto an older build, which is
+          # exactly what the moving gate protects the primary majors-only pin from. Every
+          # published tag of this package that maps to this majors-only pin is read, and the
+          # newest (node, pnpm) minors among them compared with this build's.
+          if [ "$OFF_PRIMARY_MAJOR" = true ]; then
+            # GHCR alone: `imagetools create` writes the same tag list to both registries,
+            # so either answers the question and only GHCR takes the job's own token.
+            # EVERY page of it, through the `Link: rel="next"` the registry sends: GHCR
+            # caps a page at 1000 tags whatever `n` asks, in no order a client may rely
+            # on, and the `sha-<sha>` tag of every build crowds the version pins off page
+            # 1 — `ubuntu-dood-pnpm-gyp` holds 1439 tags, 1323 of them `sha-<sha>`, and
+            # 13 of its 15 version pins, every node24 one included, are on page 2.
+            published_tags() {
+              token_json=$(curl -fsSL -u "${REGISTRY_USER}:${REGISTRY_TOKEN}" \
+                "https://ghcr.io/token?service=ghcr.io&scope=repository:${PACKAGE}:pull") \
+                || return 1
+              token=$(printf '%s' "$token_json" | jq -r '.token // empty')
+              [ -n "$token" ] || return 1
+              headers=$(mktemp)
+              url="https://ghcr.io/v2/${PACKAGE}/tags/list?n=1000"
+              page=0
+              while [ -n "$url" ]; do
+                page=$((page + 1))
+                # A listing that never ends is one this step cannot answer from, and
+                # 20 pages is 20000 tags: past that it returns 2 rather than truncate.
+                if [ "$page" -gt 20 ]; then
+                  rm -f "$headers"
+                  return 2
+                fi
+                tags_json=$(curl -fsSL -D "$headers" -H "Authorization: Bearer ${token}" \
+                  "$url") || { rm -f "$headers"; return 1; }
+                printf '%s' "$tags_json" | jq -r '.tags[]? // empty' \
+                  || { rm -f "$headers"; return 1; }
+                url=$(tr -d '\r' < "$headers" \
+                  | sed -n 's/^[Ll]ink: *<\([^>]*\)>; *rel="next".*/\1/p' \
+                  | tail -1)
+                case "$url" in
+                  /*) url="https://ghcr.io${url}";;
+                esac
+              done
+              rm -f "$headers"
+            }
+            # A build that cannot read the published tags cannot tell forward from backward,
+            # so it keeps its version pin and leaves the moving tag alone. Same past
+            # the page cap: a newer minor could be on a page this read never reached.
+            PUBLISHED=$(published_tags) && READ_RC=0 || READ_RC=$?
+            if [ "$READ_RC" = 2 ]; then
+              echo "::warning::the published tags of ${PACKAGE} run past 20 pages of" \
+                "1000, so this build does not move ${MAJORS_PIN_TAG}"
+              MOVES_MAJORS_PIN=false
+            elif [ "$READ_RC" != 0 ]; then
+              echo "::warning::the published tags of ${PACKAGE} could not be read, so this" \
+                "build does not move ${MAJORS_PIN_TAG}"
+              MOVES_MAJORS_PIN=false
+            else
+              OUR_NODE="${NODE#node}"
+              OUR_PNPM=""
+              case "$TAG" in
+                *"$PNPM"*) OUR_PNPM="${PNPM#pnpm}";;
+              esac
+              # Each published tag cut to its own majors-only pin the same way this one was,
+              # printing the (node, pnpm) minors it was built from as two FIELDS. The pin
+              # stays put when EITHER of them is newer than this build's, and one
+              # `sort -V` key over both hides that: `24.22.12.15` sorts above
+              # `24.19.12.16`, so a newer node minor carries an older pnpm one onto it.
+              MINORS=$(printf '%s\n' "$PUBLISHED" | awk -v pin="$MAJORS_PIN_TAG" '
+                {
+                  if (match($0, /node[0-9]+\.[0-9]+/) == 0) next
+                  node = substr($0, RSTART, RLENGTH)
+                  majors = $0
+                  sub(/node[0-9]+\.[0-9]+/, substr(node, 1, index(node, ".") - 1), majors)
+                  pnpm = ""
+                  if (match(majors, /pnpm[0-9]+\.[0-9]+/)) {
+                    pnpm = substr(majors, RSTART, RLENGTH)
+                    sub(/pnpm[0-9]+\.[0-9]+/, substr(pnpm, 1, index(pnpm, ".") - 1), majors)
+                  }
+                  if (majors != pin) { next }
+                  print "node " substr(node, 5)
+                  if (pnpm != "") { print "pnpm " substr(pnpm, 5) }
+                }')
+              newest_minor() {
+                printf '%s\n' "$MINORS" | awk -v field="$1" '$1 == field { print $2 }' \
+                  | sort -V | tail -1
+              }
+              NEWEST_NODE=$(newest_minor node)
+              NEWEST_PNPM=$(newest_minor pnpm)
+              holds_newer() {
+                [ -n "$1" ] || return 1
+                [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" != "$2" ]
+              }
+              if holds_newer "$NEWEST_NODE" "$OUR_NODE" \
+                || holds_newer "$NEWEST_PNPM" "$OUR_PNPM"; then
+                NEWEST="$NEWEST_NODE"
+                OURS="$OUR_NODE"
+                if [ -n "$OUR_PNPM" ]; then
+                  NEWEST="${NEWEST}.${NEWEST_PNPM}"
+                  OURS="${OURS}.${OUR_PNPM}"
+                fi
+                echo "::notice::${MAJORS_PIN_TAG} holds the node/pnpm minors ${NEWEST}, newer" \
+                  "than this build's ${OURS}, so it stays on them"
+                MOVES_MAJORS_PIN=false
+              fi
+            fi
+          fi
+          # One redirect for the three: shellcheck refuses individual ones past two
+          # (SC2129), and actionlint runs shellcheck over every `run:` body.
+          {
+            echo "tag=${TAG}"
+            echo "majors_pin_tag=${MAJORS_PIN_TAG}"
+            echo "moves_majors_pin=${MOVES_MAJORS_PIN}"
+          } >> "$GITHUB_OUTPUT"
       - id: meta
         uses: docker/metadata-action@v6
         with:
@@ -2696,6 +2919,15 @@ jobs:
             # for the workflow_call path.
             type=raw,value=latest,enable=${{ github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_call' && inputs.publish_latest) }}
             type=raw,value=${{ steps.pin.outputs.tag }},enable=${{ github.event_name != 'pull_request' }}
+            # The majors-only pin moves, so for the PRIMARY resolution it is gated like
+            # `:latest`: an on-demand build of an older primary minor must not drag
+            # `<os>-node26-pnpm12-gyp` back onto that minor. A build carrying any OTHER node
+            # major, pnpm major or OS version publishes its own majors-only pin whatever the
+            # event — no main release will ever write it, and the majors it names are neither
+            # the ones `:latest` carries nor the ones the gated majors-only pin carries. Only
+            # on-demand builds of those majors write it, and `pin` lets them move it forward
+            # only: a request for an older minor than the tag already holds leaves it alone.
+            type=raw,value=${{ steps.pin.outputs.majors_pin_tag }},enable=${{ steps.pin.outputs.majors_pin_tag != '' && (steps.pin.outputs.moves_majors_pin == 'true' || github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_call' && inputs.publish_latest)) }}
             type=sha,prefix={{branch}}-
             type=ref,event=branch
             type=semver,pattern={{version}}
@@ -2730,10 +2962,23 @@ jobs:
         # `tag.txt` files into one (each artifact has a unique NAME but
         # the per-artifact filename was identical, so the merge raced
         # and only one cell's tag survived).
+        # An off-primary build pushes its majors-only pin on the same digest as its version
+        # pin, and that is the tag README tells a consumer holding a major to use, so the
+        # fragment carries both and the requester reads both in the success comment.
+        env:
+          IMAGE: jclaveau/${{ matrix.os }}-${{ matrix.image }}${{ matrix.flavor }}
+          TAG: ${{ steps.pin.outputs.tag }}
+          MAJORS_PIN_TAG: ${{ steps.pin.outputs.majors_pin_tag }}
+          MOVES_MAJORS_PIN: ${{ steps.pin.outputs.moves_majors_pin }}
+          FRAGMENT: /tmp/tag/tag-${{ matrix.os }}-${{ matrix.image }}${{ matrix.flavor || '-hardened' }}.txt
         run: |
           mkdir -p /tmp/tag
-          echo "jclaveau/${{ matrix.os }}-${{ matrix.image }}${{ matrix.flavor }}:${{ steps.pin.outputs.tag }}" \
-            > /tmp/tag/tag-${{ matrix.os }}-${{ matrix.image }}${{ matrix.flavor || '-hardened' }}.txt
+          {
+            echo "${IMAGE}:${TAG}"
+            if [ "$MOVES_MAJORS_PIN" = true ]; then
+              echo "${IMAGE}:${MAJORS_PIN_TAG}"
+            fi
+          } > "$FRAGMENT"
       - uses: actions/upload-artifact@v7
         with:
           # Artifact names must be unique across the matrix. Empty flavor (hardened)

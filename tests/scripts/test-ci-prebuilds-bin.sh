@@ -61,13 +61,44 @@ printf '#!/bin/sh\necho "record-image-tool ran: $*"\n' > "$WORK/bin/record-image
 # --- the guard a consumer writes -------------------------------------------------------
 # A step's script runs under `sh -e`: absent is silent because the job may run on another
 # image or on the host VM, present is loud because then the tool is the job's own concern.
-GUARD='! command -v ci-prebuilds >/dev/null || ci-prebuilds fasten-js-actions'
+# The line is READ from the READMEs, so these rows run what a consumer pastes and the two
+# copies of it cannot drift apart.
+readme_guard_line() {
+  local file=$1 matches
+  matches=$(grep -c -- "- run: '! command -v" "$file")
+  [[ "$matches" == 1 ]] || {
+    echo "FAIL: $file holds $matches guard lines, expected 1" >&2
+    exit 1
+  }
+  grep -h -- "- run: '! command -v" "$file"
+}
+GUARD_LINE=$(readme_guard_line "$ROOT/README.md")
+check "guard: the top-level and node READMEs print the same line" \
+  "$GUARD_LINE" \
+  "$(readme_guard_line "$ROOT/node/README.md")"
+GUARD=${GUARD_LINE#*- run: \'}
+GUARD=${GUARD%\'}
+
 check "guard: exits 0 where no ci-prebuilds image is under the job" \
   "0" \
   "$(PATH=/usr/bin:/bin sh -e -c "$GUARD" >/dev/null 2>&1; echo $?)"
 check "guard: runs the command on a ci-prebuilds image" \
   "fasten-js-actions ran: " \
   "$(sh -e -c "$GUARD")"
+
+# An ubuntu image ships the dispatcher and NOT the tool (node/Dockerfile against
+# node/Dockerfile.alpine), and the dispatcher refuses a tool it does not carry with exit 2.
+# A guard naming the dispatcher therefore reds every ubuntu job, which is the one shape a
+# PATH holding both tools cannot show.
+mkdir -p "$WORK/ubuntu-bin"
+cp "$DISPATCHER" "$WORK/ubuntu-bin/ci-prebuilds"
+chmod 755 "$WORK/ubuntu-bin/ci-prebuilds"
+check "guard: exits 0 on an image shipping the dispatcher without the tool" \
+  "0" \
+  "$(PATH="$WORK/ubuntu-bin:/usr/bin:/bin" sh -e -c "$GUARD" >/dev/null 2>&1; echo $?)"
+check "guard: says nothing on an image shipping the dispatcher without the tool" \
+  "" \
+  "$(PATH="$WORK/ubuntu-bin:/usr/bin:/bin" sh -e -c "$GUARD" 2>&1 || true)"
 
 # --- refusals, each by its whole message -----------------------------------------------
 check "no command: refused by the whole message" \
